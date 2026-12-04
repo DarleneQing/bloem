@@ -66,7 +66,7 @@ All commands run from `src/frontend/`:
 | `npm run lint` | ESLint |
 | `npm run test:run` | Vitest single run (unit/integration) |
 
-There is no CI pipeline yet — run `npm run lint && npm run test:run` locally before merging.
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs `npm ci`, lint, tests and build on every pull request and push to `main`. Run `npm run lint && npm run test:run` locally before pushing.
 
 ## Documentation
 
