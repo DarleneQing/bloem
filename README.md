@@ -43,7 +43,7 @@ bloem/
 
 ## Getting started
 
-Prerequisites: Node.js 18+, a Supabase project, Stripe and Resend accounts.
+Prerequisites: Node.js 22+, a Supabase project, Stripe and Resend accounts.
 
 ```bash
 git clone https://github.com/DarleneQing/bloem.git

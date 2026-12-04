@@ -47,7 +47,6 @@ Thumbs.db
 *.swo
 
 # Dependencies
-package-lock.json
 yarn.lock
 
 # Local agent configuration
