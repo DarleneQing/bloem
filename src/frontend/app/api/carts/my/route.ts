@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUserCart } from "@/features/carts/queries";
 import { logger } from "@/lib/logger";
 
+// Reads cookies/request.url, so it is always dynamic; stops next build trying to prerender it (and logging the bail-out as an error).
+export const dynamic = "force-dynamic";
+
 // ============================================================================
 // USER CART API
 // ============================================================================

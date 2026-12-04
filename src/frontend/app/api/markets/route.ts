@@ -8,6 +8,9 @@ import { marketHoursFromDb } from "@/lib/markets/schedule-format";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { logger } from "@/lib/logger";
 
+// Reads cookies/request.url, so it is always dynamic; stops next build trying to prerender it (and logging the bail-out as an error).
+export const dynamic = "force-dynamic";
+
 // Public market listing
 export async function GET(request: NextRequest) {
   try {
