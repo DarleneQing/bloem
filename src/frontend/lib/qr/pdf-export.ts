@@ -144,7 +144,9 @@ export async function generateQRCodePDF(
           qrX,
           qrY,
           QR_CODE_SIZE_MM,
-          QR_CODE_SIZE_MM
+          QR_CODE_SIZE_MM,
+          undefined, // alias
+          "FAST" // jsPDF defaults to uncompressed pixel data (~5.7MB for 21 labels)
         );
       } catch (error) {
         console.error(`Error adding QR code image for ${code.code}:`, error);
