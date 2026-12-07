@@ -24,6 +24,7 @@ jobs:
           cache-dependency-path: src/frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm run test:run
       # next build needs no env vars (verified in PR #52); add dummy values here if that changes.
       - run: npm run build
