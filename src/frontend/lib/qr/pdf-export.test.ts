@@ -3,6 +3,8 @@ import { generateQRCodePDF } from "./pdf-export";
 
 // Labels drawn per page, recorded by the jsPDF wrapper below.
 const labelRects = vi.hoisted(() => [] as number[]);
+// Top edge (mm) of every label drawn, to check none reaches the page footer.
+const labelYs = vi.hoisted(() => [] as number[]);
 
 vi.mock("jspdf", async () => {
   const actual = await vi.importActual<typeof import("jspdf")>("jspdf");
@@ -12,8 +14,9 @@ vi.mock("jspdf", async () => {
       const rect = this.rect.bind(this);
       this.rect = ((...a: Parameters<typeof rect>) => {
         if (a[2] === 50 && a[3] === 50) {
-          const page = this.internal.getCurrentPageInfo().pageNumber - 1;
+          const page = this.getCurrentPageInfo().pageNumber - 1;
           labelRects[page] = (labelRects[page] ?? 0) + 1;
+          labelYs.push(a[1] as number);
         }
         return rect(...a);
       }) as typeof this.rect;
@@ -67,6 +70,7 @@ describe("generateQRCodePDF", () => {
   // the labels actually drawn (the overflow `continue` skips them silently).
   async function labelsPerPage(count: number, name?: string) {
     labelRects.length = 0;
+    labelYs.length = 0;
     vi.spyOn(console, "error").mockImplementation(() => {});
     const codes = Array.from({ length: count }, (_, i) => ({
       code: `BLM-${i}`,
@@ -88,5 +92,7 @@ describe("generateQRCodePDF", () => {
     { label: "named", name: "Spring Market", count: 21, expected: [20, 1] },
   ])("$label $count-code batch draws every label per page", async ({ name, count, expected }) => {
     expect(await labelsPerPage(count, name)).toEqual(expected);
+    // A4 height 297 minus the 5mm bottom margin: no label may reach the footer.
+    expect(labelYs.every((y) => y + 50 <= 292)).toBe(true);
   });
 });
