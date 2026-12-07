@@ -1,4 +1,4 @@
--- Checks for migration 058. Run in the Supabase SQL editor (as postgres) AFTER
+-- Checks for migrations 058 + 059 (apply both first). Run in the Supabase SQL editor (as postgres) AFTER
 -- applying 058. Everything runs in ONE transaction that is ROLLED BACK at the end,
 -- so no row changes survive. Read the report in the error box: every line must say PASS.
 -- Picks existing users: a plain user with a stripe_account_id, a plain user
@@ -75,16 +75,14 @@ SELECT pg_temp.attempt('user cannot change email', 'authenticated', (SELECT v FR
   format('UPDATE public.profiles SET email = ''attacker@example.com'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
 SELECT pg_temp.attempt('user cannot reset marketing_unsubscribe_token', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
   format('UPDATE public.profiles SET marketing_unsubscribe_token = gen_random_uuid() WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
+SELECT pg_temp.attempt('user cannot backdate created_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
+  format('UPDATE public.profiles SET created_at = created_at - interval ''1 day'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
 
 -- ---- guard: allowed edits succeed --------------------------------------
 SELECT pg_temp.attempt('user can edit own phone', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
   format('UPDATE public.profiles SET phone = ''+410000000'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'row1');
 SELECT pg_temp.attempt('user can set first stripe_account_id (NULL -> value)', 'authenticated', (SELECT v FROM _ctx WHERE k='no_acct'),
   format('UPDATE public.profiles SET stripe_account_id = ''acct_check_058'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='no_acct')), 'row1');
-SELECT pg_temp.attempt('admin can change role', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
-  format('UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'row1');
-SELECT pg_temp.attempt('admin can suspend', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
-  format('UPDATE public.profiles SET suspended_at = now() WHERE id = %L', (SELECT v FROM _ctx WHERE k='no_acct')), 'row1');
 
 -- ---- reads --------------------------------------------------------------
 SELECT pg_temp.scalar('anon sees 0 rows of profiles', 'anon', NULL, 'SELECT count(*) FROM public.profiles', '0');
@@ -96,8 +94,30 @@ SELECT pg_temp.scalar('view exposes exactly 7 columns', 'anon', NULL,
   'SELECT count(*) FROM information_schema.columns WHERE table_schema=''public'' AND table_name=''public_profiles''', '7');
 SELECT pg_temp.scalar('anon sees only sellers / public wardrobes in the view', 'anon', NULL,
   'SELECT count(*) FROM public.public_profiles WHERE NOT (stripe_payouts_enabled OR wardrobe_status = ''PUBLIC'')', '0');
-SELECT pg_temp.scalar('anon sees no wardrobe items of private-wardrobe owners', 'anon', NULL,
-  'SELECT count(*) FROM public.items i JOIN public.profiles p ON p.id = i.owner_id WHERE i.status = ''WARDROBE'' AND p.wardrobe_status <> ''PUBLIC''', '0');
+SELECT pg_temp.scalar('anon sees no wardrobe items of owners hidden from the view', 'anon', NULL,
+  'SELECT count(*) FROM public.items i WHERE i.status = ''WARDROBE'' AND NOT EXISTS (SELECT 1 FROM public.public_profiles pp WHERE pp.id = i.owner_id AND pp.wardrobe_status = ''PUBLIC'')', '0');
+
+-- positive checks: expected values are computed here as postgres, before the role switch
+SELECT pg_temp.scalar('anon sees at least one row in the view (if any qualify)', 'anon', NULL,
+  'SELECT (count(*) > 0)::text FROM public.public_profiles',
+  (SELECT (count(*) > 0)::text FROM public.profiles WHERE stripe_payouts_enabled OR wardrobe_status = 'PUBLIC'));
+SELECT pg_temp.scalar('anon RACK item count equals the postgres count', 'anon', NULL,
+  'SELECT count(*) FROM public.items WHERE status = ''RACK''',
+  (SELECT count(*)::text FROM public.items WHERE status = 'RACK'));
+SELECT pg_temp.scalar('anon wardrobe item count = items of PUBLIC-wardrobe owners', 'anon', NULL,
+  'SELECT count(*) FROM public.items WHERE status = ''WARDROBE''',
+  (SELECT count(*)::text FROM public.items i JOIN public.profiles p ON p.id = i.owner_id
+    WHERE i.status = 'WARDROBE' AND p.wardrobe_status = 'PUBLIC'));
+SELECT pg_temp.scalar('anon sees at least one public wardrobe item (if one exists)', 'anon', NULL,
+  'SELECT (count(*) > 0)::text FROM public.items WHERE status = ''WARDROBE''',
+  (SELECT (count(*) > 0)::text FROM public.items i JOIN public.profiles p ON p.id = i.owner_id
+    WHERE i.status = 'WARDROBE' AND p.wardrobe_status = 'PUBLIC'));
+
+-- ---- admin tests LAST: they change a user's role, which would alter later read results
+SELECT pg_temp.attempt('admin can change role', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
+  format('UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'row1');
+SELECT pg_temp.attempt('admin can suspend', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
+  format('UPDATE public.profiles SET suspended_at = now() WHERE id = %L', (SELECT v FROM _ctx WHERE k='no_acct')), 'row1');
 
 -- ---- result: every row must say PASS ------------------------------------
 -- The report is raised as an ERROR on purpose: that aborts the transaction, so

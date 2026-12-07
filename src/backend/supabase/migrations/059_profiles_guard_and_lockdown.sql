@@ -1,17 +1,19 @@
--- 058: lock down `profiles` (R1 security, FISH7YU-35)
+-- 059: lock down `profiles` (R1 security, FISH7YU-35) -- STEP 2 of 2.
+-- Requires 058 (the public_profiles view) to be applied and one embed tested.
+-- Apply TOGETHER with the app deploy (the app reads the view).
 --   A. BEFORE UPDATE guard: a normal user cannot change privileged columns.
---   B. `public_profiles` view for reading OTHER people's profiles; the public
---      read rule on `profiles` is dropped so email/phone/address/IBAN/token
+--   B. Drop the public read rule on `profiles`: email/phone/address/IBAN/token
 --      are no longer readable by anon or other signed-in users.
---   C. "Users can view public items" now reads the owner's wardrobe_status
---      from the view (the old rule looked up `profiles` and would fail once
---      the public read rule is gone).
+--   C. "Users can view public items" reads the owner's wardrobe_status from the
+--      view (the old rule looked up `profiles` and would fail after B).
 --
--- Written against the PRODUCTION state dumped on 2026-12-07 (not against
--- migration 044, which is NOT applied in production). `is_active_seller`
--- is deliberately untouched.
--- Apply TOGETHER with the app deploy (see PR). Rollback:
---   rollback/058_profiles_update_guard_and_public_view_down.sql
+-- BEHAVIOUR NOTE (owner decision pending): after this, members with
+-- wardrobe_status = 'PUBLIC' (the default) and their WARDROBE items are visible
+-- to visitors who are not signed in. Today only verified-IBAN profiles are.
+--
+-- Written against the PRODUCTION dump of 2026-12-07, not migration 044.
+-- `is_active_seller` is deliberately untouched.
+-- Rollback: rollback/058_059_profiles_lockdown_down.sql
 -- Check:    checks/058_profiles_guard_checks.sql
 
 -- ============================================================================
@@ -32,6 +34,7 @@ BEGIN
   IF NEW.id IS DISTINCT FROM OLD.id
      OR NEW.email IS DISTINCT FROM OLD.email
      OR NEW.role IS DISTINCT FROM OLD.role
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at
      OR NEW.suspended_at IS DISTINCT FROM OLD.suspended_at
      OR NEW.iban_verified_at IS DISTINCT FROM OLD.iban_verified_at
      OR NEW.stripe_charges_enabled IS DISTINCT FROM OLD.stripe_charges_enabled
@@ -57,31 +60,8 @@ CREATE TRIGGER guard_profiles_update
   FOR EACH ROW EXECUTE FUNCTION public.guard_profiles_update();
 
 -- ============================================================================
--- B. public_profiles view + remove public read rule on profiles
+-- B. Remove the public read rule on profiles
 -- ============================================================================
--- security_invoker = false (explicit): the view runs with its OWNER's rights
--- (postgres, which bypasses RLS), so it does not apply the caller's `profiles`
--- policies; the WHERE clause is the only filter. It exposes 7 harmless columns.
--- A signed-in user also always sees their own row (id = auth.uid()), so
--- embeds of their own profile (own items, own purchases) never come back null.
-CREATE OR REPLACE VIEW public.public_profiles
-WITH (security_invoker = false) AS
-SELECT
-  id,
-  first_name,
-  last_name,
-  avatar_url,
-  stripe_payouts_enabled,
-  created_at,
-  wardrobe_status
-FROM public.profiles
-WHERE stripe_payouts_enabled
-   OR wardrobe_status = 'PUBLIC'
-   OR id = auth.uid();
-
-REVOKE ALL ON public.public_profiles FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON public.public_profiles TO anon, authenticated;
-
 DROP POLICY IF EXISTS "Public can view seller basic info" ON public.profiles;
 
 -- ============================================================================

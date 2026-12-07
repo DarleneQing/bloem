@@ -1,4 +1,5 @@
--- Rollback for 058. Restores the PRODUCTION state dumped on 2026-12-07
+-- Rollback for 058 + 059 (safe if only 058 was applied).
+-- Restores the PRODUCTION state dumped on 2026-12-07
 -- (original 002 rules; NOT migration 044's version).
 -- Order matters: the items policy must stop using the view before it is dropped.
 
