@@ -23,6 +23,8 @@ SELECT v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticate
 FROM _ctx WHERE k IN ('plain', 'admin');
 
 UPDATE public.profiles SET role = 'ADMIN' WHERE id = (SELECT v FROM _ctx WHERE k = 'admin');
+-- The plain user is an active seller, so before 060 the old payout rule would have let the insert through.
+UPDATE public.profiles SET stripe_payouts_enabled = true WHERE id = (SELECT v FROM _ctx WHERE k = 'plain');
 
 INSERT INTO public.markets (id, name, location_name, location_address, start_date, end_date,
                             max_vendors, hanger_price, created_by)
@@ -96,7 +98,8 @@ SELECT pg_temp.attempt('admin can insert a payout', 'authenticated',
   (SELECT v FROM _ctx WHERE k='admin'), pg_temp.payout_insert('plain', 'REQUESTED'), 'row1');
 SELECT pg_temp.attempt('admin can update a payout', 'authenticated',
   (SELECT v FROM _ctx WHERE k='admin'),
-  'UPDATE public.payouts SET status = ''PROCESSING'' WHERE status = ''REQUESTED''', 'row1');
+  format('UPDATE public.payouts SET status = ''PROCESSING'' WHERE status = ''REQUESTED'' AND seller_id = %L',
+         (SELECT v FROM _ctx WHERE k='plain')), 'row1');
 SELECT pg_temp.attempt('admin can insert a transaction', 'authenticated',
   (SELECT v FROM _ctx WHERE k='admin'), pg_temp.tx_insert(), 'row1');
 

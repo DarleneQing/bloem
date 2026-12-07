@@ -26,11 +26,15 @@
 import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockGetUser, mockFrom, mockTransfersCreate } = vi.hoisted(() => ({
-  mockGetUser: vi.fn(),
-  mockFrom: vi.fn(),
-  mockTransfersCreate: vi.fn(),
-}));
+const { mockGetUser, mockFrom, mockTransfersCreate, mockGetStripe } = vi.hoisted(() => {
+  const mockTransfersCreate = vi.fn();
+  return {
+    mockGetUser: vi.fn(),
+    mockFrom: vi.fn(),
+    mockTransfersCreate,
+    mockGetStripe: vi.fn(() => ({ transfers: { create: mockTransfersCreate } })),
+  };
+});
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -40,9 +44,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/stripe/server", () => ({
-  getStripe: () => ({
-    transfers: { create: mockTransfersCreate },
-  }),
+  getStripe: () => mockGetStripe(),
 }));
 
 import { POST } from "./route";
@@ -104,6 +106,8 @@ function setupHappyPathThrough(
     salesError?: unknown;
     paidError?: unknown;
     updateError?: unknown;
+    recheckPaid?: Array<{ amount: number }>;
+    recheckPaidError?: unknown;
   } = {}
 ) {
   mockGetUser.mockResolvedValue({ data: { user: ADMIN_USER }, error: null });
@@ -114,7 +118,8 @@ function setupHappyPathThrough(
   //   3. payouts (computeSellerOwed paid-out)
   //   4. profiles (seller info)
   //   5. payouts (insert new row)
-  //   6. payouts (update with transfer id, set status PROCESSING)
+  //   6-7. transactions + payouts again (re-check with the new row counted)
+  //   8. payouts (update with transfer id, set status PROCESSING / FAILED)
   const adminProfile = selectChain({ data: { role: "ADMIN" }, error: null });
   const sales = selectChain({
     data: options.salesError ? null : options.sales ?? [{ seller_amount: 100 }],
@@ -139,6 +144,16 @@ function setupHappyPathThrough(
           },
     error: null,
   });
+  // Re-read after the insert: by default it now includes the new row (= everything owed), so owed is 0.
+  const owedNow =
+    (options.sales ?? [{ seller_amount: 100 }]).reduce((t, r) => t + r.seller_amount, 0) -
+    (options.paid ?? []).reduce((t, r) => t + r.amount, 0);
+  const recheckPaid = selectChain({
+    data: options.recheckPaidError
+      ? null
+      : options.recheckPaid ?? [...(options.paid ?? []), { amount: owedNow }],
+    error: options.recheckPaidError ?? null,
+  });
   const insert = insertSelectSingleChain(
     options.payoutInsert ?? { data: { id: "payout-1" }, error: null }
   );
@@ -159,6 +174,10 @@ function setupHappyPathThrough(
       case 5:
         return insert;
       case 6:
+        return sales;
+      case 7:
+        return recheckPaid;
+      case 8:
         return update;
       default:
         throw new Error(`unexpected supabase.from() call #${call}`);
@@ -284,6 +303,7 @@ describe("POST /api/admin/payouts — robustness", () => {
 
   describe("partial-failure: payout row insert fails → no Stripe call", () => {
     it("returns 500 and never calls Stripe transfers.create", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       setupHappyPathThrough({
         sales: [{ seller_amount: 100 }],
         payoutInsert: { data: null, error: { message: "fk violation" } },
@@ -293,9 +313,10 @@ describe("POST /api/admin/payouts — robustness", () => {
       expect(res.status).toBe(500);
       expect(mockTransfersCreate).not.toHaveBeenCalled();
       const body = await res.json();
-      // Route currently echoes insert error message back. Verify we don't
-      // leak any sensitive substring (defensive).
-      expect(body.error).toBe("fk violation");
+      // The DB error is logged, not echoed back.
+      expect(body.error).toBe("Could not create payout");
+      expect(JSON.stringify(body)).not.toContain("fk violation");
+      errSpy.mockRestore();
     });
   });
 
@@ -326,6 +347,46 @@ describe("POST /api/admin/payouts — robustness", () => {
       expect(res.status).toBe(409);
       expect((await res.json()).error).toMatch(/already in progress/i);
       expect(mockTransfersCreate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("re-check after the insert (another payout went out in between)", () => {
+    it("owed below 0 -> row FAILED, 409, no Stripe call", async () => {
+      const { update } = setupHappyPathThrough({
+        sales: [{ seller_amount: 100 }],
+        recheckPaid: [{ amount: 100 }, { amount: 100 }], // a concurrent payout plus ours
+      });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(409);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+      expect(update.update).toHaveBeenCalledWith({ status: "FAILED" });
+    });
+
+    it("re-check read fails -> row FAILED, 500, no Stripe call", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { update } = setupHappyPathThrough({ recheckPaidError: { message: "boom" } });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(500);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+      expect(update.update).toHaveBeenCalledWith({ status: "FAILED" });
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("Stripe client is resolved before the insert", () => {
+    it("a missing Stripe key -> 500, no payout row inserted", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { insert } = setupHappyPathThrough();
+      mockGetStripe.mockImplementationOnce(() => {
+        throw new Error("STRIPE_SECRET_KEY is not set");
+      });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(500);
+      expect(insert.insert).not.toHaveBeenCalled();
+      errSpy.mockRestore();
     });
   });
 
@@ -391,8 +452,8 @@ describe("POST /api/admin/payouts — robustness", () => {
       const res = await POST(request(VALID_BODY));
       expect(res.status).toBe(502);
       expect((await res.json()).error).toMatch(/check this payout in stripe/i);
-      // admin check, 2 reads, seller, insert: the row is never touched again
-      expect(fromCalls()).toBe(5);
+      // admin check, 2 reads, seller, insert, 2 re-check reads: the row is never updated
+      expect(fromCalls()).toBe(7);
       errSpy.mockRestore();
     });
 

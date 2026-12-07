@@ -69,6 +69,14 @@ async function computeSellerOwed(
   return { owed: Math.round((gross - paidOut) * 100) / 100, error: null };
 }
 
+/** Mark a row FAILED so it stops counting as paid. A failed update is logged; the row then stays REQUESTED (safe). */
+async function markPayoutFailed(supabase: Awaited<ReturnType<typeof createClient>>, payoutId: string) {
+  const { error } = await supabase.from("payouts").update({ status: "FAILED" }).eq("id", payoutId);
+  if (error) {
+    console.error("Admin payout: could not mark payout FAILED:", payoutId, error);
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     await requireAdminServer();
@@ -99,6 +107,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Seller Stripe account is not ready" }, { status: 400 });
     }
 
+    // Resolve the Stripe client before the insert: a missing key must not leave a stuck REQUESTED row.
+    const stripe = getStripe();
+
     const accountHolder =
       sellerProfile.account_holder_name ??
       `${sellerProfile.first_name} ${sellerProfile.last_name}`.trim();
@@ -122,13 +133,24 @@ export async function POST(request: NextRequest) {
     }
 
     if (insertError || !payoutRow) {
-      return NextResponse.json({ error: insertError?.message ?? "Insert failed" }, { status: 500 });
+      console.error("Admin payout: insert failed:", insertError);
+      return NextResponse.json({ error: "Could not create payout" }, { status: 500 });
+    }
+
+    // Re-check with the new row counted: another request may have paid out between our first read and
+    // the insert (the unique index only covers rows that are still REQUESTED).
+    const recheck = await computeSellerOwed(supabase, marketId, sellerId);
+    if (recheck.error !== null || recheck.owed < 0) {
+      await markPayoutFailed(supabase, payoutRow.id);
+      return recheck.error !== null
+        ? NextResponse.json({ error: recheck.error }, { status: 500 })
+        : NextResponse.json({ error: "Payout already in progress" }, { status: 409 });
     }
 
     let transfer;
     try {
       // The key is tied to the payout row, so a repeated call can never send a second transfer.
-      transfer = await getStripe().transfers.create(
+      transfer = await stripe.transfers.create(
         {
           amount: chfToStripeCents(amountOwed),
           currency: "chf",
@@ -150,13 +172,7 @@ export async function POST(request: NextRequest) {
           { status: 502 }
         );
       }
-      const { error: failError } = await supabase
-        .from("payouts")
-        .update({ status: "FAILED" })
-        .eq("id", payoutRow.id);
-      if (failError) {
-        console.error("Admin payout: could not mark payout FAILED:", payoutRow.id, failError);
-      }
+      await markPayoutFailed(supabase, payoutRow.id);
       return NextResponse.json({ error: "Stripe declined the transfer" }, { status: 502 });
     }
 
