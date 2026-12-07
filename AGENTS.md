@@ -46,7 +46,7 @@ npm run test:run     # Vitest single run
 
 ### Tests
 
-**Actual stack:** Vitest 2.x with `environment: "node"`. There is no jsdom, Testing Library, Playwright or faker, and no `test`, `test:coverage`, `test:e2e` or `test:all` script. Do not reference them.
+**Actual stack:** Vitest 5.x with `environment: "node"`. There is no jsdom, Testing Library, Playwright or faker, and no `test`, `test:coverage`, `test:e2e` or `test:all` script. Do not reference them.
 
 **File conventions:**
 
@@ -80,9 +80,9 @@ Plain SQL applied via the Supabase Dashboard SQL Editor or `supabase db push`. *
 
 ## Session changelog
 
-`CHANGELOG.md` is **local-only**: it is gitignored, never committed, and lives in the owner's local Bloem folder (it may be copied into agent worktrees). It tracks session work (not versioned releases) so a later session can pick up context without re-deriving it from `git log`.
+`CHANGELOG.md` is **local-only**: it is gitignored, never committed, and lives in the owner's local Bloem folder. It tracks session work (not versioned releases) so a later session can pick up context without re-deriving it from `git log`.
 
-Before ending a substantial session, add an entry to it, newest on top. Scaffold one with `npm run changelog:new -- "headline"` (root `package.json` → `scripts/new-changelog-entry.mjs`), fill in the sections, and delete unused ones. If `CHANGELOG.md` is not present in your working copy, put the entry text in your hand-off comment instead of creating a tracked file.
+Before ending a substantial session, add an entry to it, newest on top. Scaffold one with `npm run changelog:new -- "headline"` (root `package.json` → `scripts/new-changelog-entry.mjs`), fill in the sections, and delete unused ones. Agents running on the owner's machine: write to the owner's local `CHANGELOG.md` (the path is in the project brief), never to a copy in your worktree. If you can't reach it, put the entry in your hand-off comment instead of creating a tracked file.
 
 ```markdown
 ## YYYY-MM-DD — <short headline>
@@ -156,7 +156,7 @@ export async function doThing(input: Input) {
 
 Return expected errors; do not throw. `as const` is required for narrowing at the call site. Canonical example: `features/markets/actions.ts`.
 
-**API routes (admin):** `app/api/<resource>/route.ts` uses manual auth-then-role gating: `getUser()` → 401 → `select role from profiles` → 403 if not `ADMIN`. See `app/api/admin/items/route.ts` for the canonical block.
+**API routes and pages (admin):** use `requireAdminServer()` (`lib/auth/utils.ts`) for new admin routes and pages. A few older routes still check inline (`getUser()` → `select role from profiles` → 403 if not `ADMIN`); do not copy that pattern.
 
 ### Data model
 
@@ -209,7 +209,9 @@ Bloem is sustainability-focused and community-oriented: approachable, not corpor
 - Success surfaces use the accent tint (`bg-brand-accent/15`), never generic green
 - Ivory `bg-background` pages with white `rounded-2xl` cards
 - Mobile-first layouts; desktop supported (additive breakpoints, never replace the mobile layout)
-- Forms: accessible labels and clear errors; photography-forward product grids
+- Forms: accessible labels and clear errors; two styles (bordered vs. inline card rows); photography-forward product grids
+- Buttons: primary CTA uses the accent; secondary buttons use purple variants
+- Navigation: clean header, logo per brand guidelines
 
 **Design docs.** Start with `DESIGN.md` (the practical guide that matches the live code). Deeper references: `DESIGN_SYSTEM.md` (tokens), `COMPONENT_LIBRARY.md`, `BRAND_ASSETS.md`, `MOBILE_FIRST_GUIDE.md`. These are gitignored, so they exist only in the owner's local folder. When docs and code disagree, match the code.
 
@@ -250,7 +252,6 @@ See `src/frontend/env.example`. Non-obvious:
 
 - Do not run `npm install` at the repo root expecting a working app; work in `src/frontend/`
 - `node_modules/` may exist at the root and under `src/frontend/`; the app uses `src/frontend/node_modules/`
-- Admin gating is inline in each Route Handler (manual `select role from profiles`) today. Do not assume a shared gate component is the pattern.
+- Use `requireAdminServer()` (`lib/auth/utils.ts`) for admin gating in new routes and pages; some older routes still check inline.
 - `next-safe-action` is not used; `.cursor/rules/` may still mention it
 - `old version/` is deprecated Flutter; ignore unless asked
-- Active work may exist in cart/reservation, email, and About-page areas; read adjacent files before editing
