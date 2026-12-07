@@ -82,6 +82,8 @@ SELECT pg_temp.attempt('user can edit own phone', 'authenticated', (SELECT v FRO
   'UPDATE public.profiles SET phone = ''+410000000'' WHERE id = %L', 'row1');
 SELECT pg_temp.attempt('user can set first stripe_account_id (NULL -> value)', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
   'UPDATE public.profiles SET stripe_account_id = ''acct_check_058'' WHERE id = %L', 'row1');
+-- Setup as postgres again, so the replace/clear tests below do not depend on the test above passing.
+UPDATE public.profiles SET stripe_account_id = 'acct_check_058' WHERE id = (SELECT v FROM _ctx WHERE k='plain');
 
 -- ---- guard: normal user must be refused (the account id is now set) -----------
 SELECT pg_temp.attempt('user cannot self-promote to ADMIN', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
@@ -145,6 +147,6 @@ SELECT pg_temp.attempt('admin can change role', 'authenticated', (SELECT v FROM 
 DO $$
 DECLARE report text;
 BEGIN
-  SELECT string_agg(rpad(result, 28) || test, chr(10) ORDER BY n) INTO report FROM _res;
+  SELECT string_agg(test || '  ->  ' || result, chr(10) ORDER BY n) INTO report FROM _res;
   RAISE EXCEPTION 'RESULTS (rolled back on purpose):%', chr(10) || report;
 END $$;
