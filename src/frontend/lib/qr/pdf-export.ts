@@ -67,7 +67,11 @@ export async function generateQRCodePDF(
   });
 
   const totalPages = Math.ceil(codes.length / LABELS_PER_PAGE);
-  const HEADER_HEIGHT_MM = 25; // Height reserved for header on first page
+  // Height reserved for the header on the first page: the last text baseline
+  // (first line at MARGIN+10, then 5mm per extra line: prefix, [name], generated,
+  // total) plus 3mm clearance, so the separator never cuts through the text.
+  const HEADER_LINES_AFTER_FIRST = batchInfo.name ? 3 : 2;
+  const HEADER_HEIGHT_MM = MARGIN_MM + 10 + 5 * HEADER_LINES_AFTER_FIRST + 3;
 
   for (let page = 0; page < totalPages; page++) {
     if (page > 0) {
@@ -140,7 +144,9 @@ export async function generateQRCodePDF(
           qrX,
           qrY,
           QR_CODE_SIZE_MM,
-          QR_CODE_SIZE_MM
+          QR_CODE_SIZE_MM,
+          undefined, // alias
+          "FAST" // jsPDF defaults to uncompressed pixel data (~5.7MB for 21 labels)
         );
       } catch (error) {
         console.error(`Error adding QR code image for ${code.code}:`, error);
