@@ -7,9 +7,9 @@
 --   C. "Users can view public items" reads the owner's wardrobe_status from the
 --      view (the old rule looked up `profiles` and would fail after B).
 --
--- BEHAVIOUR NOTE (owner decision pending): after this, members with
--- wardrobe_status = 'PUBLIC' (the default) and their WARDROBE items are visible
--- to visitors who are not signed in. Today only verified-IBAN profiles are.
+-- BEHAVIOUR NOTE: From 058, the view lists public-wardrobe members and sellers
+-- with payouts (7 columns) to anyone. From 059, their WARDROBE items are
+-- visible too. Owner approved option (a), 2026-12-07.
 --
 -- Written against the PRODUCTION dump of 2026-12-07, not migration 044.
 -- `is_active_seller` is deliberately untouched.

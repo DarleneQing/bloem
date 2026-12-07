@@ -1,5 +1,5 @@
--- Checks for migrations 058 + 059 (apply both first). Run in the Supabase SQL editor (as postgres) AFTER
--- applying 058. Everything runs in ONE transaction that is ROLLED BACK at the end,
+-- Checks for migrations 058 + 059. Run in the Supabase SQL editor (as postgres)
+-- after 059. Everything runs in ONE transaction that is ROLLED BACK at the end,
 -- so no row changes survive. Read the report in the error box: every line must say PASS.
 -- Picks existing users: a plain user with a stripe_account_id, a plain user
 -- without one, and an admin. A missing user type gives SKIP, not PASS.
@@ -75,7 +75,8 @@ SELECT pg_temp.attempt('user cannot change email', 'authenticated', (SELECT v FR
   format('UPDATE public.profiles SET email = ''attacker@example.com'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
 SELECT pg_temp.attempt('user cannot reset marketing_unsubscribe_token', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
   format('UPDATE public.profiles SET marketing_unsubscribe_token = gen_random_uuid() WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot backdate created_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
+
+SELECT pg_temp.attempt('user cannot backdate created_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
   format('UPDATE public.profiles SET created_at = created_at - interval ''1 day'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
 
 -- ---- guard: allowed edits succeed --------------------------------------

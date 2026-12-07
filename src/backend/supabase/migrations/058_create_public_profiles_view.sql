@@ -19,10 +19,9 @@
 -- That warning is EXPECTED. Do NOT "fix" it by switching to security_invoker = true:
 -- the view would then apply the caller's `profiles` rules and be empty for anon.
 --
--- BEHAVIOUR NOTE (owner decision pending): once 059 is applied, members with
--- wardrobe_status = 'PUBLIC' (the default) and their WARDROBE items become
--- visible to visitors who are not signed in. Today only profiles with a
--- verified IBAN are.
+-- BEHAVIOUR NOTE: From 058, the view lists public-wardrobe members and sellers
+-- with payouts (7 columns) to anyone. From 059, their WARDROBE items are
+-- visible too. Owner approved option (a), 2026-12-07.
 
 CREATE OR REPLACE VIEW public.public_profiles
 WITH (security_invoker = false) AS
