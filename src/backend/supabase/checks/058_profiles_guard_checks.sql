@@ -1,8 +1,14 @@
 -- Checks for migrations 058 + 059. Run in the Supabase SQL editor (as postgres)
--- after 059. Everything runs in ONE transaction that is ROLLED BACK at the end,
--- so no row changes survive. Read the report in the error box: every line must say PASS.
--- Picks existing users: a plain user with a stripe_account_id, a plain user
--- without one, and an admin. A missing user type gives SKIP, not PASS.
+-- after 059. Everything runs in ONE transaction that is aborted (rolled back) by
+-- the final error, so no row changes survive. Read the report in the error box:
+-- every line must say PASS.
+--
+-- Test users: ANY one non-admin user ('plain') and any one admin. Stripe
+-- state is set up inside the transaction as postgres, so no pre-existing
+-- Stripe user is needed.
+-- SKIP only happens on a database with no non-admin user or no admin.
+-- ANY SKIP MEANS THAT PART IS UNTESTED: it is not a pass.
+-- A guard test only passes when the error is the guard's own message.
 
 BEGIN;
 
@@ -11,27 +17,33 @@ CREATE TEMP TABLE _res (n serial, test text, result text);
 GRANT ALL ON _ctx, _res, _res_n_seq TO anon, authenticated;
 
 INSERT INTO _ctx
-SELECT 'with_acct', (SELECT id FROM public.profiles WHERE role <> 'ADMIN' AND stripe_account_id IS NOT NULL LIMIT 1)
-UNION ALL SELECT 'no_acct',  (SELECT id FROM public.profiles WHERE role <> 'ADMIN' AND stripe_account_id IS NULL LIMIT 1)
-UNION ALL SELECT 'admin',    (SELECT id FROM public.profiles WHERE role = 'ADMIN' LIMIT 1);
+SELECT 'plain', (SELECT id FROM public.profiles WHERE role <> 'ADMIN' ORDER BY created_at LIMIT 1)
+UNION ALL SELECT 'admin', (SELECT id FROM public.profiles WHERE role = 'ADMIN' ORDER BY created_at LIMIT 1);
 
--- Run `stmt` as `who` (anon | authenticated) with JWT sub = uid.
--- expect: 'refused' (must raise), 'row1' (must change exactly 1 row).
-CREATE FUNCTION pg_temp.attempt(label text, who text, uid uuid, stmt text, expect text)
+-- Run `tpl` (with %L = target id) as `who` (anon | authenticated), JWT sub = uid.
+-- expect: 'refused' (must raise the guard's error), 'row1' (must change exactly 1 row).
+-- SKIP when a signed-in test has no user or the target row is missing.
+CREATE FUNCTION pg_temp.attempt(label text, who text, uid uuid, target uuid, tpl text, expect text)
 RETURNS void LANGUAGE plpgsql AS $$
-DECLARE n bigint; refused boolean := false;
+DECLARE n bigint; refused boolean := false; errmsg text;
 BEGIN
-  IF uid IS NULL AND who <> 'anon' THEN
+  IF (uid IS NULL AND who <> 'anon') OR target IS NULL THEN
     INSERT INTO _res(test, result) VALUES (label, 'SKIP (no such user)'); RETURN;
   END IF;
   PERFORM set_config('request.jwt.claims',
     CASE WHEN uid IS NULL THEN '' ELSE json_build_object('sub', uid, 'role', who)::text END, true);
   BEGIN
     EXECUTE 'SET LOCAL ROLE ' || who;
-    EXECUTE stmt;
+    EXECUTE format(tpl, target);
     GET DIAGNOSTICS n = ROW_COUNT;
   EXCEPTION WHEN OTHERS THEN
-    refused := true;
+    GET STACKED DIAGNOSTICS errmsg = MESSAGE_TEXT;
+    refused := errmsg LIKE 'profiles: you may not change%';
+    IF NOT refused THEN
+      RESET ROLE;
+      INSERT INTO _res(test, result) VALUES (label, 'FAIL (unexpected error: ' || errmsg || ')');
+      RETURN;
+    END IF;
   END;
   RESET ROLE;
   INSERT INTO _res(test, result) VALUES (label,
@@ -41,10 +53,14 @@ BEGIN
 END $$;
 
 -- Run a scalar query as `who`; PASS when it equals `want`. A raised error = value 'error'.
+-- SKIP when a signed-in test has no user.
 CREATE FUNCTION pg_temp.scalar(label text, who text, uid uuid, q text, want text)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE got text;
 BEGIN
+  IF uid IS NULL AND who <> 'anon' THEN
+    INSERT INTO _res(test, result) VALUES (label, 'SKIP (no such user)'); RETURN;
+  END IF;
   PERFORM set_config('request.jwt.claims',
     CASE WHEN uid IS NULL THEN '' ELSE json_build_object('sub', uid, 'role', who)::text END, true);
   BEGIN
@@ -58,37 +74,39 @@ BEGIN
     CASE WHEN got = want THEN 'PASS' ELSE 'FAIL (got ' || coalesce(got,'null') || ', want ' || want || ')' END);
 END $$;
 
--- ---- guard: normal user must be refused --------------------------------
-SELECT pg_temp.attempt('user cannot self-promote to ADMIN', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot flip stripe_payouts_enabled', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET stripe_payouts_enabled = NOT stripe_payouts_enabled WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot change suspended_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET suspended_at = CASE WHEN suspended_at IS NULL THEN now() END WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot replace a set stripe_account_id', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET stripe_account_id = ''acct_attack'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot clear a set stripe_account_id', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET stripe_account_id = NULL WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot change iban_verified_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET iban_verified_at = CASE WHEN iban_verified_at IS NULL THEN now() END WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot change email', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET email = ''attacker@example.com'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
-SELECT pg_temp.attempt('user cannot reset marketing_unsubscribe_token', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET marketing_unsubscribe_token = gen_random_uuid() WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
+-- ---- guard: allowed edits succeed, then the stripe_account_id rules -----------
+-- Setup as postgres (no auth.uid(), guard lets it through): start with no account id.
+UPDATE public.profiles SET stripe_account_id = NULL WHERE id = (SELECT v FROM _ctx WHERE k='plain');
 
-SELECT pg_temp.attempt('user cannot backdate created_at', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET created_at = created_at - interval ''1 day'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'refused');
+SELECT pg_temp.attempt('user can edit own phone', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET phone = ''+410000000'' WHERE id = %L', 'row1');
+SELECT pg_temp.attempt('user can set first stripe_account_id (NULL -> value)', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET stripe_account_id = ''acct_check_058'' WHERE id = %L', 'row1');
 
--- ---- guard: allowed edits succeed --------------------------------------
-SELECT pg_temp.attempt('user can edit own phone', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('UPDATE public.profiles SET phone = ''+410000000'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'row1');
-SELECT pg_temp.attempt('user can set first stripe_account_id (NULL -> value)', 'authenticated', (SELECT v FROM _ctx WHERE k='no_acct'),
-  format('UPDATE public.profiles SET stripe_account_id = ''acct_check_058'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='no_acct')), 'row1');
+-- ---- guard: normal user must be refused (the account id is now set) -----------
+SELECT pg_temp.attempt('user cannot self-promote to ADMIN', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot flip stripe_payouts_enabled', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET stripe_payouts_enabled = NOT stripe_payouts_enabled WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot change suspended_at', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET suspended_at = CASE WHEN suspended_at IS NULL THEN now() END WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot replace a set stripe_account_id', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET stripe_account_id = ''acct_attack'' WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot clear a set stripe_account_id', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET stripe_account_id = NULL WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot change iban_verified_at', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET iban_verified_at = CASE WHEN iban_verified_at IS NULL THEN now() END WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot change email', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET email = ''attacker@example.com'' WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot reset marketing_unsubscribe_token', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET marketing_unsubscribe_token = gen_random_uuid() WHERE id = %L', 'refused');
+SELECT pg_temp.attempt('user cannot backdate created_at', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET created_at = created_at - interval ''1 day'' WHERE id = %L', 'refused');
 
 -- ---- reads --------------------------------------------------------------
 SELECT pg_temp.scalar('anon sees 0 rows of profiles', 'anon', NULL, 'SELECT count(*) FROM public.profiles', '0');
-SELECT pg_temp.scalar('signed-in user sees no OTHER profile rows', 'authenticated', (SELECT v FROM _ctx WHERE k='with_acct'),
-  format('SELECT count(*) FROM public.profiles WHERE id <> %L', (SELECT v FROM _ctx WHERE k='with_acct')), '0');
+SELECT pg_temp.scalar('signed-in user sees no OTHER profile rows', 'authenticated', (SELECT v FROM _ctx WHERE k='plain'),
+  format('SELECT count(*) FROM public.profiles WHERE id <> %L', (SELECT v FROM _ctx WHERE k='plain')), '0');
 SELECT pg_temp.scalar('anon cannot read email through the view', 'anon', NULL, 'SELECT email FROM public.public_profiles LIMIT 1', 'error');
 SELECT pg_temp.scalar('anon cannot read iban through the view', 'anon', NULL, 'SELECT iban FROM public.public_profiles LIMIT 1', 'error');
 SELECT pg_temp.scalar('view exposes exactly 7 columns', 'anon', NULL,
@@ -114,11 +132,11 @@ SELECT pg_temp.scalar('anon sees at least one public wardrobe item (if one exist
   (SELECT (count(*) > 0)::text FROM public.items i JOIN public.profiles p ON p.id = i.owner_id
     WHERE i.status = 'WARDROBE' AND p.wardrobe_status = 'PUBLIC'));
 
--- ---- admin tests LAST: they change a user's role, which would alter later read results
-SELECT pg_temp.attempt('admin can change role', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
-  format('UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', (SELECT v FROM _ctx WHERE k='with_acct')), 'row1');
-SELECT pg_temp.attempt('admin can suspend', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'),
-  format('UPDATE public.profiles SET suspended_at = now() WHERE id = %L', (SELECT v FROM _ctx WHERE k='no_acct')), 'row1');
+-- ---- admin tests LAST: they change a user's role/suspension, which would alter later read results
+SELECT pg_temp.attempt('admin can suspend', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET suspended_at = now() WHERE id = %L', 'row1');
+SELECT pg_temp.attempt('admin can change role', 'authenticated', (SELECT v FROM _ctx WHERE k='admin'), (SELECT v FROM _ctx WHERE k='plain'),
+  'UPDATE public.profiles SET role = ''ADMIN'' WHERE id = %L', 'row1');
 
 -- ---- result: every row must say PASS ------------------------------------
 -- The report is raised as an ERROR on purpose: that aborts the transaction, so
