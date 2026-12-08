@@ -13,6 +13,7 @@ import {
 } from "@/lib/validations/schemas";
 import type { ItemCreationInput, ItemUpdateInput, MoveToRackInput } from "@/lib/validations/schemas";
 import { mapReservationRpcError } from "@/lib/cart/map-reservation-error";
+import { writeErrorMessage } from "@/lib/supabase/guard-error";
 
 async function assertActiveSellerForSellingPrice(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -145,7 +146,7 @@ export async function updateItem(itemId: string, data: ItemUpdateInput) {
     .eq("id", itemId);
 
   if (error) {
-    return { error: error.message };
+    return { error: writeErrorMessage(error, "Failed to update item") };
   }
 
   revalidatePath("/wardrobe");
@@ -279,7 +280,7 @@ export async function moveItemToRack(data: MoveToRackInput) {
     .eq("id", validated.itemId);
 
   if (error) {
-    return { error: error.message };
+    return { error: writeErrorMessage(error, "Failed to update item") };
   }
 
   revalidatePath("/wardrobe");
@@ -329,7 +330,7 @@ export async function markItemAsSold(itemId: string) {
     .select("id");
 
   if (itemError) {
-    return { error: itemError.message } as const;
+    return { error: writeErrorMessage(itemError, "Failed to mark item as sold") } as const;
   }
 
   if (!soldRows?.length) {
@@ -443,7 +444,7 @@ export async function removeFromRack(itemId: string) {
     .eq("id", itemId);
 
   if (error) {
-    return { error: error.message };
+    return { error: writeErrorMessage(error, "Failed to update item") };
   }
 
   revalidatePath("/wardrobe");

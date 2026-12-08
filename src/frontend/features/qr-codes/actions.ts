@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireActiveSellerServer } from "@/lib/auth/utils";
 import { qrCodeLinkingSchema } from "./validations";
+import { writeErrorMessage } from "@/lib/supabase/guard-error";
 import type { QRCodeLinkingInput } from "@/types/qr-codes";
 
 /**
@@ -71,7 +72,7 @@ export async function linkQRCodeToItem(input: QRCodeLinkingInput) {
       .single();
 
     if (rentalError || !hangerRental) {
-      return { error: "You must rent hangers for this market before linking items" } as const;
+      return { error: "You need a paid hanger rental for this market before linking items" } as const;
     }
 
     // Count how many items the seller has already linked for this market
@@ -150,7 +151,7 @@ export async function linkQRCodeToItem(input: QRCodeLinkingInput) {
       .single();
 
     if (updateQRError || !updatedQRCode) {
-      return { error: updateQRError?.message || "Failed to link QR code" } as const;
+      return { error: writeErrorMessage(updateQRError, "Failed to link QR code") } as const;
     }
 
     // Update item: set status to RACK and assign to market
@@ -178,7 +179,7 @@ export async function linkQRCodeToItem(input: QRCodeLinkingInput) {
         })
         .eq("id", validated.qrCodeId);
 
-      return { error: updateItemError?.message || "Failed to update item" } as const;
+      return { error: writeErrorMessage(updateItemError, "Failed to update item") } as const;
     }
 
     revalidatePath("/qr/link");

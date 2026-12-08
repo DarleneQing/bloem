@@ -185,6 +185,16 @@ describe("markItemAsSold status guard", () => {
     });
   });
 
+  it("shows a clear message when the database guard refuses (42501)", async () => {
+    mockSoldFlow({ data: null, error: { code: "42501", message: "items: this item is SOLD" } }, []);
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: "This change is not allowed. An item that is in a cart or already sold can no longer be changed.",
+    });
+  });
+
   it("reports a QR tag it knows exists but could not claim", async () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "items") {
