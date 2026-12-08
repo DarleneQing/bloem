@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
 
     // Use RPC to enforce atomic capacity and limits
     const { data, error } = await supabase
-      .rpc("rpc_create_hanger_rental", { p_seller: user.id, p_market: marketId, p_count: hangerCount })
+      .rpc("rpc_create_hanger_rental", { p_market: marketId, p_count: hangerCount })
       .single();
 
     if (error) {
