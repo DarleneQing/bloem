@@ -164,7 +164,7 @@ export default async function QRCodePage({ params }: PageProps) {
         color:colors(*),
         size:sizes(*),
         subcategory:item_subcategories(*),
-        owner:profiles!items_owner_id_fkey(
+        owner:public_profiles!items_owner_id_fkey(
           id,
           first_name,
           last_name,
