@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireActiveSellerServer } from "@/lib/auth/utils";
 import { qrCodeLinkingSchema } from "@/lib/validations/schemas";
-import { isGuardRefusal, writeErrorMessage } from "@/lib/supabase/guard-error";
+import { isGuardRefusal, QR_GUARD_REFUSED_MESSAGE, writeErrorMessage } from "@/lib/supabase/guard-error";
 
 /**
  * POST /api/qr/link
@@ -235,7 +235,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: writeErrorMessage(updateQRError, "Failed to link QR code"),
+          error: writeErrorMessage(updateQRError, "Failed to link QR code", QR_GUARD_REFUSED_MESSAGE),
         },
         { status: isGuardRefusal(updateQRError) ? 403 : 500 }
       );

@@ -13,7 +13,7 @@ import {
 } from "@/lib/validations/schemas";
 import type { ItemCreationInput, ItemUpdateInput, MoveToRackInput } from "@/lib/validations/schemas";
 import { mapReservationRpcError } from "@/lib/cart/map-reservation-error";
-import { writeErrorMessage } from "@/lib/supabase/guard-error";
+import { isGuardRefusal, QR_GUARD_REFUSED_MESSAGE, writeErrorMessage } from "@/lib/supabase/guard-error";
 
 async function assertActiveSellerForSellingPrice(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -372,7 +372,7 @@ export async function markItemAsSold(itemId: string) {
       console.error("QR code sold-status update failed:", qrError ?? "0 rows matched");
       return {
         error:
-          "Item marked as sold, but its QR tag could not be updated. Refresh, and contact support if the tag still scans as available.",
+          `Item marked as sold, but its QR tag could not be updated. ${isGuardRefusal(qrError) ? QR_GUARD_REFUSED_MESSAGE : "Refresh, and contact support if the tag still scans as available."}`,
       } as const;
     }
   }
@@ -428,7 +428,7 @@ export async function removeFromRack(itemId: string) {
       .eq("id", linkedQRCode.id);
 
     if (unlinkError) {
-      return { error: `Failed to unlink QR code: ${unlinkError.message}` };
+      return { error: `Failed to unlink QR code: ${writeErrorMessage(unlinkError, "unknown error", QR_GUARD_REFUSED_MESSAGE)}` };
     }
   }
 

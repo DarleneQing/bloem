@@ -26,7 +26,8 @@ INSERT INTO _ctx VALUES ('a', gen_random_uuid()), ('b', gen_random_uuid()), ('bu
                         ('i_sale', gen_random_uuid()), ('i_sold', gen_random_uuid()), ('i_b', gen_random_uuid()),
                         ('i_flow', gen_random_uuid()),
                         ('q1', gen_random_uuid()), ('q2', gen_random_uuid()), ('q3', gen_random_uuid()),
-                        ('q4', gen_random_uuid()), ('q5', gen_random_uuid()), ('q6', gen_random_uuid());
+                        ('q4', gen_random_uuid()), ('q5', gen_random_uuid()), ('q6', gen_random_uuid()),
+                        ('q7', gen_random_uuid()), ('q8', gen_random_uuid());
 
 INSERT INTO auth.users (id, instance_id, aud, role, email)
 SELECT v, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -44,7 +45,7 @@ SELECT v, 'check-063-' || k, 'check', 'check', now(), now() + interval '1 day', 
 FROM _ctx WHERE k IN ('m1', 'm2', 'm3');
 
 INSERT INTO public.qr_batches (id, name, prefix, market_id, code_count, created_by)
-VALUES ((SELECT v FROM _ctx WHERE k = 'batch'), 'check-063', 'C063', (SELECT v FROM _ctx WHERE k = 'm1'), 6,
+VALUES ((SELECT v FROM _ctx WHERE k = 'batch'), 'check-063', 'C063', (SELECT v FROM _ctx WHERE k = 'm1'), 8,
         (SELECT v FROM _ctx WHERE k = 'admin'));
 INSERT INTO public.qr_codes (id, code, batch_id, prefix)
 SELECT v, 'BLOEM-C063-' || k, (SELECT v FROM _ctx WHERE k = 'batch'), 'C063' FROM _ctx WHERE k LIKE 'q_';
@@ -193,13 +194,13 @@ SELECT pg_temp.upd('item: the server key can move SOLD back too', 'service_role'
 SELECT pg_temp.upd('qr: anon cannot update a code', 'anon', NULL, 'qr_codes',
   'status = ''INVALID''', 'q1', '42501:permission denied');
 SELECT pg_temp.attempt('qr: anon can still read codes (scanning)', 'anon', NULL,
-  format('SELECT * FROM public.qr_codes WHERE batch_id = %L', pg_temp.c('batch')), 'rows=6');
+  format('SELECT * FROM public.qr_codes WHERE batch_id = %L', pg_temp.c('batch')), 'rows=8');
 SELECT pg_temp.upd('qr: signed-in user cannot link a code to someone else''s item', 'authenticated', 'b', 'qr_codes',
   format('status = ''LINKED'', item_id = %L, linked_at = now()', pg_temp.c('i_wardrobe')), 'q1', '42501:row-level security');
 SELECT pg_temp.upd('qr: signed-in user cannot mark an unused code LINKED with no item', 'authenticated', 'b', 'qr_codes',
   'status = ''LINKED''', 'q1', '42501:row-level security');
 SELECT pg_temp.upd('qr: signed-in user cannot set an unused code INVALID', 'authenticated', 'b', 'qr_codes',
-  'status = ''INVALID''', 'q1', '42501:row-level security');
+  'status = ''INVALID''', 'q1', '42501:invalid code');
 SELECT pg_temp.upd('qr: signed-in user cannot set the invalidation fields', 'authenticated', 'b', 'qr_codes',
   'invalidated_at = now(), invalidation_reason = ''x''', 'q1', '42501:may not change');
 SELECT pg_temp.upd('qr: signed-in user cannot change an unused code''s code', 'authenticated', 'b', 'qr_codes',
@@ -219,9 +220,9 @@ SELECT pg_temp.upd('qr: ... then the item goes to RACK', 'authenticated', 'a', '
 SELECT pg_temp.upd('qr: seller a cannot change the linked code''s code', 'authenticated', 'a', 'qr_codes',
   'code = ''HACKED''', 'q1', '42501:may not change');
 SELECT pg_temp.upd('qr: seller a cannot hand a linked code to b''s item', 'authenticated', 'a', 'qr_codes',
-  format('item_id = %L', pg_temp.c('i_b')), 'q1', '42501:row-level security');
+  format('item_id = %L', pg_temp.c('i_b')), 'q1', '42501:another item');
 SELECT pg_temp.upd('qr: seller a cannot invalidate own linked code', 'authenticated', 'a', 'qr_codes',
-  'status = ''INVALID''', 'q1', '42501:row-level security');
+  'status = ''INVALID''', 'q1', '42501:invalid code');
 SELECT pg_temp.upd('qr: seller b cannot touch a''s linked code', 'authenticated', 'b', 'qr_codes',
   'status = ''UNUSED'', item_id = NULL', 'q1', 'rows=0');
 -- mark sold: item first (RACK > SOLD), then the code (LINKED > SOLD)
@@ -237,6 +238,30 @@ SELECT pg_temp.upd('qr: undo step: seller a unlinks the code (UNUSED, no item)',
   'status = ''UNUSED'', item_id = NULL, linked_at = NULL, updated_at = now()', 'q2', 'rows=1');
 SELECT pg_temp.chk('qr: the code is unused and free again',
   EXISTS (SELECT 1 FROM public.qr_codes WHERE id = pg_temp.u('q2') AND status = 'UNUSED' AND item_id IS NULL));
+
+-- tighter QR rules: status moves, re-pointing, linked_at, invalid codes
+UPDATE public.qr_codes SET status = 'LINKED', item_id = pg_temp.u('i_wardrobe'), linked_at = now() WHERE id = pg_temp.u('q7');
+UPDATE public.qr_codes SET status = 'LINKED', item_id = pg_temp.u('i_rack'), linked_at = now() WHERE id = pg_temp.u('q8');
+SELECT pg_temp.upd('qr: seller a cannot mark an UNUSED code SOLD', 'authenticated', 'a', 'qr_codes',
+  format('status = ''SOLD'', item_id = %L', pg_temp.c('i_cart')), 'q5', '42501:status change');
+SELECT pg_temp.upd('qr: seller a cannot move a SOLD code back to UNUSED', 'authenticated', 'a', 'qr_codes',
+  'status = ''UNUSED''', 'q1', '42501:status change');
+SELECT pg_temp.upd('qr: seller a cannot move a SOLD code back to LINKED', 'authenticated', 'a', 'qr_codes',
+  'status = ''LINKED''', 'q1', '42501:status change');
+SELECT pg_temp.upd('qr: seller a cannot re-point a LINKED code to another own item', 'authenticated', 'a', 'qr_codes',
+  format('item_id = %L', pg_temp.c('i_cart')), 'q7', '42501:another item');
+SELECT pg_temp.upd('qr: seller a cannot change linked_at alone', 'authenticated', 'a', 'qr_codes',
+  'linked_at = now() + interval ''1 day''', 'q7', '42501:linked_at');
+SELECT pg_temp.upd('qr: an admin invalidates a LINKED code (item stays attached)', 'authenticated', 'admin', 'qr_codes',
+  'status = ''INVALID'', invalidated_at = now(), invalidation_reason = ''check''', 'q8', 'rows=1');
+SELECT pg_temp.upd('qr: owner cannot re-link the code an admin invalidated', 'authenticated', 'a', 'qr_codes',
+  'status = ''LINKED''', 'q8', '42501:invalid code');
+SELECT pg_temp.upd('qr: owner cannot unlink or sell the invalidated code either', 'authenticated', 'a', 'qr_codes',
+  'status = ''UNUSED'', item_id = NULL, linked_at = NULL', 'q8', '42501:invalid code');
+SELECT pg_temp.upd('qr: owner cannot set own LINKED code to INVALID', 'authenticated', 'a', 'qr_codes',
+  'status = ''INVALID''', 'q7', '42501:invalid code');
+SELECT pg_temp.upd('qr: the server key can still re-link a code (not restricted)', 'service_role', NULL, 'qr_codes',
+  'status = ''LINKED''', 'q8', 'rows=1');
 
 -- an invalidated code is out of reach for sellers
 SELECT pg_temp.upd('qr: admin can invalidate a code', 'authenticated', 'admin', 'qr_codes',

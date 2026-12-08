@@ -73,6 +73,6 @@ describe("POST /api/qr/link", () => {
     setup(r);
     const res = await post();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toMatch(/not allowed/);
+    expect((await res.json()).error).toMatch(/QR code can.t be changed this way/);
   });
 });

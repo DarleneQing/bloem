@@ -7,7 +7,9 @@
 --      id, owner_id, buyer_id, created_at never change; sold_at is set only with
 --      RACK>SOLD. Title, price etc. stay editable in WARDROBE and RACK.
 --   B. qr_codes: the old rule (no "signed in" check, no check on the result) is
---      replaced; a guard keeps code, batch, prefix and invalidation fields fixed.
+--      replaced; a guard keeps code, batch, prefix and invalidation fields fixed,
+--      refuses any change to or from INVALID, and allows only UNUSED>LINKED,
+--      LINKED>UNUSED and LINKED>SOLD (never item > another item).
 --   C. market_enrollments: a seller can no longer move their own enrolment to
 --      another market or set approved_at (insert or update).
 --   D. anon loses INSERT/UPDATE/DELETE/TRUNCATE on items and qr_codes.
@@ -118,6 +120,31 @@ BEGIN
      OR NEW.invalidation_reason IS DISTINCT FROM OLD.invalidation_reason
   THEN
     RAISE EXCEPTION 'qr_codes: you may not change this field' USING ERRCODE = '42501';
+  END IF;
+
+  -- Only an admin voids a code or touches a void one.
+  IF OLD.status = 'INVALID' OR NEW.status = 'INVALID' THEN
+    RAISE EXCEPTION 'qr_codes: an invalid code cannot be used or set by a seller'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- The three moves the app makes: link, unlink, mark sold.
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND OLD.status::text || '>' || NEW.status::text
+         NOT IN ('UNUSED>LINKED', 'LINKED>UNUSED', 'LINKED>SOLD')
+  THEN
+    RAISE EXCEPTION 'qr_codes: status change %>% is not allowed', OLD.status, NEW.status
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- item_id goes empty > item or item > empty, never item > another item.
+  IF OLD.item_id IS NOT NULL AND NEW.item_id IS NOT NULL AND NEW.item_id <> OLD.item_id THEN
+    RAISE EXCEPTION 'qr_codes: a code cannot be moved to another item' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.linked_at IS DISTINCT FROM OLD.linked_at AND NEW.item_id IS NOT DISTINCT FROM OLD.item_id THEN
+    RAISE EXCEPTION 'qr_codes: linked_at can only change when the code is linked or unlinked'
+      USING ERRCODE = '42501';
   END IF;
 
   RETURN NEW;

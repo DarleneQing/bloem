@@ -220,6 +220,27 @@ describe("markItemAsSold status guard", () => {
     });
   });
 
+  it("shows the QR message (not the cart/sold one) when the guard refuses the QR step", async () => {
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "items") {
+        return {
+          select: () => chain({ data: { owner_id: USER_ID, status: "RACK" }, error: null }),
+          update: () => chain({ data: [{ id: ITEM_ID }], error: null }),
+        };
+      }
+      return {
+        select: () => chain({ data: { id: "qr-1" }, error: null }),
+        update: () => chain({ data: null, error: { code: "42501", message: "qr_codes: invalid" } }),
+      };
+    });
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: expect.stringContaining("QR code can't be changed this way"),
+    });
+  });
+
   it("succeeds for a RACK item that never carried a QR tag", async () => {
     mockSoldFlow({ data: [{ id: ITEM_ID }], error: null }, [], null);
 

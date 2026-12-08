@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireActiveSellerServer } from "@/lib/auth/utils";
 import { qrCodeLinkingSchema } from "./validations";
-import { writeErrorMessage } from "@/lib/supabase/guard-error";
+import { QR_GUARD_REFUSED_MESSAGE, writeErrorMessage } from "@/lib/supabase/guard-error";
 import type { QRCodeLinkingInput } from "@/types/qr-codes";
 
 /**
@@ -151,7 +151,7 @@ export async function linkQRCodeToItem(input: QRCodeLinkingInput) {
       .single();
 
     if (updateQRError || !updatedQRCode) {
-      return { error: writeErrorMessage(updateQRError, "Failed to link QR code") } as const;
+      return { error: writeErrorMessage(updateQRError, "Failed to link QR code", QR_GUARD_REFUSED_MESSAGE) } as const;
     }
 
     // Update item: set status to RACK and assign to market
