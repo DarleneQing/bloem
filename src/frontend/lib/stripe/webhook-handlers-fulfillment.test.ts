@@ -636,13 +636,15 @@ function rentalEvent(pi: Stripe.PaymentIntent): Stripe.Event {
   return { type: "payment_intent.succeeded", data: { object: pi } } as Stripe.Event;
 }
 
-/** transactions: .select("id").eq("stripe_payment_intent_id", …).eq("type","RENTAL").maybeSingle() */
+/** transactions: .select("id").eq("stripe_payment_intent_id", …).eq("type","RENTAL").is("item_id", null).maybeSingle() */
 function rentalTxLookupChain(result: QResult) {
   return {
     select: vi.fn().mockReturnValue({
       eq: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({
-          maybeSingle: vi.fn().mockResolvedValue(result),
+          is: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue(result),
+          }),
         }),
       }),
     }),
@@ -916,7 +918,6 @@ describe("fulfillHangerRental — retry after a partial failure (migration 064 s
   };
 
   it("reuses the RENTAL transaction already recorded for this payment intent (no second insert)", async () => {
-    const insertSpy = rentalInsertSelectSingleChain({ data: { id: "unused" }, error: null });
     const updateChain = rentalUpdateChain({ data: [{ id: "rental-1" }], error: null });
     mockFrom
       .mockReturnValueOnce(rentalSingleChain(pendingRental))
@@ -925,11 +926,15 @@ describe("fulfillHangerRental — retry after a partial failure (migration 064 s
 
     await handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()));
 
-    expect(insertSpy.insert).not.toHaveBeenCalled();
+    // A second insert would add another "transactions" call (and a 4th from()).
+    expect(mockFrom.mock.calls.map((c) => c[0])).toEqual([
+      "hanger_rentals",
+      "transactions",
+      "hanger_rentals",
+    ]);
     expect(updateChain.update).toHaveBeenCalledWith(
       expect.objectContaining({ status: "CONFIRMED", transaction_id: "tx-existing" })
     );
-    expect(mockFrom).toHaveBeenCalledTimes(3);
   });
 
   it("treats a 23505 on insert (concurrent delivery) as 'already recorded' and reuses that row", async () => {

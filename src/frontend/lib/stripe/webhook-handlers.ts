@@ -472,6 +472,7 @@ async function findRentalTransactionId(
     .select("id")
     .eq("stripe_payment_intent_id", paymentIntentId)
     .eq("type", "RENTAL")
+    .is("item_id", null)
     .maybeSingle();
 
   if (error) {
