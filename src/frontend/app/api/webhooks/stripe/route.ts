@@ -78,7 +78,7 @@ async function markPendingForProcessing(
 async function claimWebhookEvent(
   supabase: ReturnType<typeof createServiceClient>,
   event: { id: string; type: string }
-): Promise<"skip" | "process" | "error"> {
+): Promise<"skip" | "busy" | "process" | "error"> {
   const existing = await getWebhookEvent(supabase, event.id);
   const existingStatus = existing?.status ?? null;
 
@@ -88,7 +88,9 @@ async function claimWebhookEvent(
 
   if (existingStatus === "PENDING") {
     if (!isStalePendingClaim(existing?.processedAt ?? null)) {
-      return "skip";
+      // Another worker holds a fresh lease. Do NOT answer 2xx: if that worker
+      // dies, Stripe would think the event was delivered and never retry.
+      return "busy";
     }
 
     console.warn(`Reclaiming stale PENDING webhook event ${event.id}`);
@@ -110,8 +112,11 @@ async function claimWebhookEvent(
     // Lost an insert race. A row that just appeared is by definition fresh, so
     // PENDING here means another worker owns it — no staleness check needed.
     const raced = await getWebhookEvent(supabase, event.id);
-    if (raced?.status === "PROCESSED" || raced?.status === "PENDING") {
+    if (raced?.status === "PROCESSED") {
       return "skip";
+    }
+    if (raced?.status === "PENDING") {
+      return "busy";
     }
     if (raced?.status === "FAILED") {
       return markPendingForProcessing(supabase, event.id, "retry reset");
@@ -161,12 +166,19 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 200 });
   }
 
+  if (claim === "busy") {
+    // Any non-2xx makes Stripe retry later; 409 says "in progress". The retry
+    // either finds PROCESSED (200) or, after the lease goes stale, reclaims it.
+    return NextResponse.json({ error: "Event is being processed" }, { status: 409 });
+  }
+
   try {
     switch (event.type) {
       case "account.updated":
         await handleAccountUpdated(event);
         break;
       case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded":
         await handleCheckoutSessionCompleted(event);
         break;
       case "payment_intent.succeeded":

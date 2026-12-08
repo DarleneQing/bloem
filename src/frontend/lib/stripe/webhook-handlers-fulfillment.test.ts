@@ -636,6 +636,23 @@ function rentalEvent(pi: Stripe.PaymentIntent): Stripe.Event {
   return { type: "payment_intent.succeeded", data: { object: pi } } as Stripe.Event;
 }
 
+/** transactions: .select("id").eq("stripe_payment_intent_id", …).eq("type","RENTAL").maybeSingle() */
+function rentalTxLookupChain(result: QResult) {
+  return {
+    select: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue(result),
+        }),
+      }),
+    }),
+  };
+}
+
+function noRentalTxChain() {
+  return rentalTxLookupChain({ data: null, error: null });
+}
+
 describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -687,15 +704,56 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
     ).rejects.toThrow(/Hanger rental lookup failed: connection reset/);
   });
 
-  it("idempotent: skips when rental is already CONFIRMED", async () => {
-    mockFrom.mockReturnValueOnce(
-      rentalSingleChain({
-        data: { id: "rental-1", status: "CONFIRMED", transaction_id: "tx-1" },
-        error: null,
-      })
-    );
+  it("idempotent: silent no-op when CONFIRMED and the recorded payment is this same payment intent", async () => {
+    mockFrom
+      .mockReturnValueOnce(
+        rentalSingleChain({
+          data: { id: "rental-1", status: "CONFIRMED", transaction_id: "tx-1" },
+          error: null,
+        })
+      )
+      .mockReturnValueOnce(
+        rentalSingleChain({ data: { stripe_payment_intent_id: "pi_rental_1" }, error: null })
+      );
     await handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()));
-    expect(mockFrom).toHaveBeenCalledTimes(1);
+    // rental lookup + recorded-transaction lookup, nothing written.
+    expect(mockFrom).toHaveBeenCalledTimes(2);
+    expect(mockFrom.mock.calls.map((c) => c[0])).toEqual(["hanger_rentals", "transactions"]);
+  });
+
+  it("throws 'refund required' when CONFIRMED by a DIFFERENT payment intent (double payment)", async () => {
+    mockFrom
+      .mockReturnValueOnce(
+        rentalSingleChain({
+          data: { id: "rental-1", status: "CONFIRMED", transaction_id: "tx-1" },
+          error: null,
+        })
+      )
+      .mockReturnValueOnce(
+        rentalSingleChain({ data: { stripe_payment_intent_id: "pi_first" }, error: null })
+      );
+
+    await expect(
+      handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()))
+    ).rejects.toThrow(
+      /already CONFIRMED by payment pi_first but payment pi_rental_1 succeeded — refund required/
+    );
+    expect(mockFrom).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws when the recorded-transaction lookup of a CONFIRMED rental errors", async () => {
+    mockFrom
+      .mockReturnValueOnce(
+        rentalSingleChain({
+          data: { id: "rental-1", status: "CONFIRMED", transaction_id: "tx-1" },
+          error: null,
+        })
+      )
+      .mockReturnValueOnce(rentalSingleChain({ data: null, error: { message: "boom" } }));
+
+    await expect(
+      handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()))
+    ).rejects.toThrow(/Hanger rental transaction lookup failed: boom/);
   });
 
   it("throws (no COMPLETED tx) when the rental was already CANCELLED — refund required", async () => {
@@ -725,6 +783,7 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
           error: null,
         })
       )
+      .mockReturnValueOnce(noRentalTxChain())
       .mockReturnValueOnce(insertChain)
       .mockReturnValueOnce(
         rentalUpdateChain({ data: [{ id: "rental-1" }], error: null })
@@ -759,6 +818,7 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
           error: null,
         })
       )
+      .mockReturnValueOnce(noRentalTxChain())
       .mockReturnValueOnce(
         rentalInsertSelectSingleChain({
           data: null,
@@ -779,6 +839,7 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
           error: null,
         })
       )
+      .mockReturnValueOnce(noRentalTxChain())
       .mockReturnValueOnce(
         rentalInsertSelectSingleChain({ data: { id: "tx-1" }, error: null })
       )
@@ -799,6 +860,7 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
           error: null,
         })
       )
+      .mockReturnValueOnce(noRentalTxChain())
       .mockReturnValueOnce(
         rentalInsertSelectSingleChain({ data: { id: "tx-1" }, error: null })
       )
@@ -821,6 +883,7 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
           error: null,
         })
       )
+      .mockReturnValueOnce(noRentalTxChain())
       .mockReturnValueOnce(insertChain)
       .mockReturnValueOnce(
         rentalUpdateChain({ data: [{ id: "rental-1" }], error: null })
@@ -839,5 +902,82 @@ describe("fulfillHangerRental (via handlePaymentIntentSucceeded)", () => {
     );
 
     expect(insertChain.insert.mock.calls[0][0]).toMatchObject({ market_id: null });
+  });
+});
+
+describe("fulfillHangerRental — retry after a partial failure (migration 064 side)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const pendingRental = {
+    data: { id: "rental-1", status: "PENDING", transaction_id: null },
+    error: null,
+  };
+
+  it("reuses the RENTAL transaction already recorded for this payment intent (no second insert)", async () => {
+    const insertSpy = rentalInsertSelectSingleChain({ data: { id: "unused" }, error: null });
+    const updateChain = rentalUpdateChain({ data: [{ id: "rental-1" }], error: null });
+    mockFrom
+      .mockReturnValueOnce(rentalSingleChain(pendingRental))
+      .mockReturnValueOnce(rentalTxLookupChain({ data: { id: "tx-existing" }, error: null }))
+      .mockReturnValueOnce(updateChain);
+
+    await handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()));
+
+    expect(insertSpy.insert).not.toHaveBeenCalled();
+    expect(updateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "CONFIRMED", transaction_id: "tx-existing" })
+    );
+    expect(mockFrom).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a 23505 on insert (concurrent delivery) as 'already recorded' and reuses that row", async () => {
+    const updateChain = rentalUpdateChain({ data: [{ id: "rental-1" }], error: null });
+    mockFrom
+      .mockReturnValueOnce(rentalSingleChain(pendingRental))
+      .mockReturnValueOnce(noRentalTxChain())
+      .mockReturnValueOnce(
+        rentalInsertSelectSingleChain({
+          data: null,
+          error: { code: "23505", message: "duplicate key" },
+        })
+      )
+      .mockReturnValueOnce(rentalTxLookupChain({ data: { id: "tx-winner" }, error: null }))
+      .mockReturnValueOnce(updateChain);
+
+    await handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()));
+
+    expect(updateChain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "CONFIRMED", transaction_id: "tx-winner" })
+    );
+  });
+
+  it("throws when a 23505 insert cannot be resolved to an existing row", async () => {
+    mockFrom
+      .mockReturnValueOnce(rentalSingleChain(pendingRental))
+      .mockReturnValueOnce(noRentalTxChain())
+      .mockReturnValueOnce(
+        rentalInsertSelectSingleChain({
+          data: null,
+          error: { code: "23505", message: "duplicate key" },
+        })
+      )
+      .mockReturnValueOnce(noRentalTxChain());
+
+    await expect(
+      handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()))
+    ).rejects.toThrow(/Hanger rental transaction failed: duplicate key/);
+  });
+
+  it("throws when the existing-transaction lookup errors (never insert blind)", async () => {
+    mockFrom
+      .mockReturnValueOnce(rentalSingleChain(pendingRental))
+      .mockReturnValueOnce(rentalTxLookupChain({ data: null, error: { message: "boom" } }));
+
+    await expect(
+      handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()))
+    ).rejects.toThrow(/Hanger rental transaction lookup failed: boom/);
+    expect(mockFrom).toHaveBeenCalledTimes(2);
   });
 });
