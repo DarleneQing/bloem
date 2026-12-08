@@ -16,7 +16,7 @@ export async function GET(
 
     // Get user profile and check if wardrobe is public
     const { data: profile, error: profileError } = await supabase
-      .from("profiles")
+      .from("public_profiles")
       .select("id, first_name, last_name, wardrobe_status, stripe_payouts_enabled, created_at")
       .eq("id", validatedUserId)
       .single();

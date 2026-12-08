@@ -35,7 +35,6 @@ export interface EnrichedCartItem extends CartItem {
       id: string;
       first_name: string;
       last_name: string;
-      email: string;
     };
   };
   // Computed fields
