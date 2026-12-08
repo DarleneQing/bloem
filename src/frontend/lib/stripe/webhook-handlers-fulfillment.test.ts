@@ -919,19 +919,21 @@ describe("fulfillHangerRental — retry after a partial failure (migration 064 s
 
   it("reuses the RENTAL transaction already recorded for this payment intent (no second insert)", async () => {
     const updateChain = rentalUpdateChain({ data: [{ id: "rental-1" }], error: null });
+    // The transactions table offers BOTH paths: the lookup finds tx-existing,
+    // an insert (if the code wrongly took it) would return tx-new.
+    const insertChain = rentalInsertSelectSingleChain({ data: { id: "tx-new" }, error: null });
+    const transactionsTable = {
+      ...rentalTxLookupChain({ data: { id: "tx-existing" }, error: null }),
+      insert: insertChain.insert,
+    };
     mockFrom
       .mockReturnValueOnce(rentalSingleChain(pendingRental))
-      .mockReturnValueOnce(rentalTxLookupChain({ data: { id: "tx-existing" }, error: null }))
+      .mockReturnValueOnce(transactionsTable)
       .mockReturnValueOnce(updateChain);
 
     await handlePaymentIntentSucceeded(rentalEvent(buildPaymentIntent()));
 
-    // A second insert would add another "transactions" call (and a 4th from()).
-    expect(mockFrom.mock.calls.map((c) => c[0])).toEqual([
-      "hanger_rentals",
-      "transactions",
-      "hanger_rentals",
-    ]);
+    expect(insertChain.insert).not.toHaveBeenCalled();
     expect(updateChain.update).toHaveBeenCalledWith(
       expect.objectContaining({ status: "CONFIRMED", transaction_id: "tx-existing" })
     );
