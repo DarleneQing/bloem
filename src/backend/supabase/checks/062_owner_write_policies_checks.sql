@@ -279,16 +279,22 @@ SELECT pg_temp.attempt('market-images: an admin can upload', 'authenticated', pg
   'rows=1');
 SELECT pg_temp.attempt('market-images: a non-admin cannot replace an image', 'authenticated', pg_temp.u('a'),
   format('UPDATE storage.objects SET name = %L WHERE bucket_id = %L AND name = %L', 'check-062-hijack.png', 'market-images', 'check-062-admin.png'), 'rows=0');
-SELECT pg_temp.attempt('market-images: a non-admin cannot delete an image', 'authenticated', pg_temp.u('a'),
-  format('DELETE FROM storage.objects WHERE bucket_id = %L AND name = %L', 'market-images', 'check-062-admin.png'), 'rows=0');
 SELECT pg_temp.attempt('market-images: an admin can replace an image', 'authenticated', pg_temp.u('admin'),
   format('UPDATE storage.objects SET name = %L WHERE bucket_id = %L AND name = %L', 'check-062-admin2.png', 'market-images', 'check-062-admin.png'), 'rows=1');
 SELECT pg_temp.attempt('market-images: an admin cannot move an image to another bucket', 'authenticated', pg_temp.u('admin'),
   format('UPDATE storage.objects SET bucket_id = %L WHERE bucket_id = %L AND name = %L', 'items-images-full', 'market-images', 'check-062-admin2.png'), '42501:row-level security');
+-- Only this script's own object: the production bucket holds real images.
 SELECT pg_temp.attempt('market-images: anyone can still read', 'anon', NULL,
-  format('SELECT * FROM storage.objects WHERE bucket_id = %L', 'market-images'), 'rows=1');
-SELECT pg_temp.attempt('market-images: an admin can delete', 'authenticated', pg_temp.u('admin'),
-  format('DELETE FROM storage.objects WHERE bucket_id = %L AND name = %L', 'market-images', 'check-062-admin2.png'), 'rows=1');
+  format('SELECT * FROM storage.objects WHERE bucket_id = %L AND name = %L', 'market-images', 'check-062-admin2.png'), 'rows=1');
+-- Production blocks direct DELETE on storage tables (protect_delete trigger: use the
+-- Storage API), so a delete cannot be tried here. Check the rule itself instead:
+-- exactly one DELETE rule for the bucket and it requires is_admin().
+INSERT INTO _res(test, result)
+SELECT 'market-images: the only DELETE rule for the bucket is admin-only',
+  CASE WHEN count(*) = 1 AND bool_and(qual ILIKE '%is_admin()%') THEN 'PASS' ELSE 'FAIL (' || count(*) || ' rule(s))' END
+FROM pg_policies
+WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('DELETE', 'ALL')
+  AND qual ILIKE '%market-images%';
 
 -- ===========================================================================
 -- anon holds no write right on the four tables
