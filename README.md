@@ -32,7 +32,7 @@ A web platform for pop-up second-hand fashion markets. Sellers list preloved ite
 ```
 bloem/
 ├── src/frontend/            # The Next.js app (work here)
-├── src/backend/supabase/    # Versioned SQL migrations (append-only, numbered)
+├── src/backend/supabase/    # SQL migrations (append-only, numbered) + checks/ and rollback/
 ├── supabase/functions/      # Deno edge functions (manual-recovery triggers)
 ├── src/assets/              # Brand fonts (Gordita, Lexend Deca)
 ├── specs/                   # Planning artifacts (Spec-Kit)
@@ -43,17 +43,23 @@ bloem/
 
 ## Getting started
 
-Prerequisites: Node.js 22+, a Supabase project, Stripe and Resend accounts.
+Prerequisites: Node.js 22 (`.nvmrc`), a Supabase project, Stripe and Resend accounts.
 
 ```bash
 git clone https://github.com/DarleneQing/bloem.git
 cd bloem/src/frontend
-npm install
+npm ci
 cp env.example .env.local   # then fill in credentials
 npm run dev                  # http://localhost:3000
 ```
 
-Apply database migrations from `src/backend/supabase/migrations/` in order, via the Supabase Dashboard SQL Editor or `supabase db push`.
+Database changes live in `src/backend/supabase/`:
+
+- `migrations/`: numbered SQL files, append-only.
+- `checks/`: a check script per recent migration (064 also has a read-only `_precheck.sql`; run it **before** applying). Run each check in the Supabase SQL editor after applying. It rolls itself back with a deliberate error at the end, so the PASS/FAIL report appears in the editor's error box: that error is expected, and every line in the report must say `PASS`.
+- `rollback/`: a `_down.sql` per recent migration.
+
+The owner applies migrations by hand (SQL Editor or `supabase db push`); agents and CI never run them against production.
 
 ## Development
 
@@ -64,9 +70,10 @@ All commands run from `src/frontend/`:
 | `npm run dev` | Dev server |
 | `npm run build` | Production build (doubles as strict type-check) |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | `tsc --noEmit` |
 | `npm run test:run` | Vitest single run (unit/integration) |
 
-CI (GitHub Actions, `.github/workflows/ci.yml`) runs `npm ci`, lint, tests and build on every pull request and push to `main`. Run `npm run lint && npm run test:run` locally before pushing.
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs `npm ci`, lint, type-check, test and build on every pull request and push to `main`. Run the same four checks locally before pushing.
 
 ## Documentation
 
