@@ -73,9 +73,9 @@ Plain SQL applied via the Supabase Dashboard SQL Editor or `supabase db push`. *
 Conventions used since 058 (see 058 to 064):
 
 - One numbered migration, written against the production dump (not the early migration files), with a header comment explaining why and what is out of scope.
-- A check script in `src/backend/supabase/checks/NNN_name_checks.sql` that builds its own rows in one transaction, prints `PASS` / `FAIL` lines, and rolls everything back at the end.
+- A check script in `src/backend/supabase/checks/NNN_name_checks.sql` that builds its own rows in one transaction, prints `PASS` / `FAIL` lines, and rolls everything back at the end with a deliberate error. Related migrations may share one (058 and 059 share one check and one rollback file).
 - A rollback file in `src/backend/supabase/rollback/NNN_name_down.sql`.
-- Never delete data inside a migration; stop with an error that lists the offending rows.
+- Do not delete data inside a migration. Where existing rows could violate a new constraint, stop with an error instead (060 reports a count; 064 stops and has a read-only `_precheck.sql` that lists the rows to fix by hand first).
 
 ### Scheduled jobs (cron)
 

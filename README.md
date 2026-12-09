@@ -56,7 +56,7 @@ npm run dev                  # http://localhost:3000
 Database changes live in `src/backend/supabase/`:
 
 - `migrations/`: numbered SQL files, append-only.
-- `checks/`: a check script per recent migration; run it in the Supabase SQL editor after applying and every line must say `PASS`.
+- `checks/`: a check script per recent migration (064 also has a read-only `_precheck.sql`; run it **before** applying). Run each check in the Supabase SQL editor after applying. It rolls itself back with a deliberate error at the end, so the PASS/FAIL report appears in the editor's error box: that error is expected, and every line in the report must say `PASS`.
 - `rollback/`: a `_down.sql` per recent migration.
 
 The owner applies migrations by hand (SQL Editor or `supabase db push`); agents and CI never run them against production.
