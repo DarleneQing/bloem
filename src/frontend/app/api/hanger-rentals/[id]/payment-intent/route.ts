@@ -39,16 +39,22 @@ export async function POST(
       return NextResponse.json({ error: "Amount too low" }, { status: 400 });
     }
 
-    const paymentIntent = await getStripe().paymentIntents.create({
-      amount: amountCents,
-      currency: "chf",
-      metadata: {
-        kind: "hanger_rental",
-        rental_id: rental.id,
-        market_id: rental.market_id,
-        seller_id: rental.seller_id,
+    // Same rental + same amount => Stripe returns the SAME PaymentIntent, so a
+    // double click or retry cannot create a second charge. A changed price
+    // changes the key and gets a fresh intent.
+    const paymentIntent = await getStripe().paymentIntents.create(
+      {
+        amount: amountCents,
+        currency: "chf",
+        metadata: {
+          kind: "hanger_rental",
+          rental_id: rental.id,
+          market_id: rental.market_id,
+          seller_id: rental.seller_id,
+        },
       },
-    });
+      { idempotencyKey: `hanger-rental-${rental.id}-${amountCents}` }
+    );
 
     if (!paymentIntent.client_secret) {
       return NextResponse.json({ error: "Failed to create payment" }, { status: 500 });

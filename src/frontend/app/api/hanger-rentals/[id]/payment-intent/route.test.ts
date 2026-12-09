@@ -127,7 +127,10 @@ describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
           rental_id: RENTAL_ID,
           seller_id: SELLER_ID,
         }),
-      })
+      }),
+      // Same rental + same amount must reuse one Stripe PaymentIntent, so a
+      // double click cannot create (and charge) two.
+      { idempotencyKey: `hanger-rental-${RENTAL_ID}-2500` }
     );
   });
 
