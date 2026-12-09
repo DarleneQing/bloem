@@ -21,7 +21,7 @@ A web platform for pop-up second-hand fashion markets. Sellers list preloved ite
 
 ## Tech stack
 
-- **Frontend:** Next.js 14 (App Router, Server Components), TypeScript (strict), Tailwind CSS + shadcn/ui, Zod + react-hook-form
+- **Frontend:** Next.js 15 (App Router, Server Components), TypeScript (strict), Tailwind CSS + shadcn/ui, Zod + react-hook-form
 - **Backend:** Supabase (Postgres + RLS, Auth, Storage, `pg_cron`), Next.js Server Actions and Route Handlers
 - **Payments:** Stripe (cards, seller payouts)
 - **Email:** Resend
