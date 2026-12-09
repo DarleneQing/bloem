@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireActiveSellerServer } from "@/lib/auth/utils";
 import { qrCodeLinkingSchema } from "@/lib/validations/schemas";
+import { isGuardRefusal, QR_GUARD_REFUSED_MESSAGE, writeErrorMessage } from "@/lib/supabase/guard-error";
 
 /**
  * POST /api/qr/link
@@ -90,20 +91,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify seller has a hanger rental for this market (PENDING or CONFIRMED for testing)
+    // Verify seller has a paid (CONFIRMED) hanger rental for this market
     const { data: hangerRental, error: rentalError } = await supabase
       .from("hanger_rentals")
       .select("id, hanger_count, status")
       .eq("market_id", marketId)
       .eq("seller_id", sellerProfile.id)
-      .in("status", ["PENDING", "CONFIRMED"])
+      .eq("status", "CONFIRMED")
       .single();
 
     if (rentalError || !hangerRental) {
       return NextResponse.json(
         {
           success: false,
-          error: "You must rent hangers for this market before linking items",
+          error: "You need a paid hanger rental for this market before linking items",
         },
         { status: 403 }
       );
@@ -234,9 +235,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: updateQRError?.message || "Failed to link QR code",
+          error: writeErrorMessage(updateQRError, "Failed to link QR code", QR_GUARD_REFUSED_MESSAGE),
         },
-        { status: 500 }
+        { status: isGuardRefusal(updateQRError) ? 403 : 500 }
       );
     }
 
@@ -268,9 +269,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: updateItemError?.message || "Failed to update item",
+          error: writeErrorMessage(updateItemError, "Failed to update item"),
         },
-        { status: 500 }
+        { status: isGuardRefusal(updateItemError) ? 403 : 500 }
       );
     }
 

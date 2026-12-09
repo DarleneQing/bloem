@@ -26,7 +26,7 @@ export async function createHangerRental(input: CreateHangerRentalInput) {
 
   // Call RPC directly to avoid URL parsing issues in server actions
   const { data: created, error: rpcError } = await supabase
-    .rpc("rpc_create_hanger_rental", { p_seller: user.id, p_market: marketId, p_count: hangerCount })
+    .rpc("rpc_create_hanger_rental", { p_market: marketId, p_count: hangerCount })
     .single();
 
   if (rpcError) {
@@ -48,7 +48,7 @@ export async function updateHangerRental(input: UpdateHangerRentalInput) {
   if (!user) return { error: "Not authenticated" } as const;
 
   const { data: updated, error: rpcError } = await supabase
-    .rpc("rpc_update_hanger_rental_quantity", { p_seller: user.id, p_rental: id, p_new_count: hangerCount })
+    .rpc("rpc_update_hanger_rental_quantity", { p_rental: id, p_new_count: hangerCount })
     .single();
   if (rpcError) return { error: (rpcError as any).message || "Failed" } as const;
   return { success: true, data: updated } as const;
@@ -65,7 +65,7 @@ export async function cancelHangerRental(id: string) {
   if (!user) return { error: "Not authenticated" } as const;
 
   const { error: rpcError } = await supabase
-    .rpc("rpc_cancel_hanger_rental", { p_seller: user.id, p_rental: rentalId });
+    .rpc("rpc_cancel_hanger_rental", { p_rental: rentalId });
   if (rpcError) return { error: (rpcError as any).message || "Failed" } as const;
   return { success: true } as const;
 }
