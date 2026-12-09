@@ -1,78 +1,63 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { chain } from "@/tests/helpers/postgrest-chain";
 
-const { mockCreateClient, mockFrom } = vi.hoisted(() => ({ mockCreateClient: vi.fn(), mockFrom: vi.fn() }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
-vi.mock("@/lib/auth/utils", () => ({
-  requireActiveSellerServer: vi.fn().mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" }),
+const { mockCreateClient, mockRpc, mockRequireSeller } = vi.hoisted(() => ({
+  mockCreateClient: vi.fn(),
+  mockRpc: vi.fn(),
+  mockRequireSeller: vi.fn(),
 }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
+vi.mock("@/lib/auth/utils", () => ({ requireActiveSellerServer: mockRequireSeller }));
 
 import { POST } from "./route";
 
-const SELLER = "11111111-1111-4111-8111-111111111111";
 const QR = "22222222-2222-4222-8222-222222222222";
 const ITEM = "33333333-3333-4333-8333-333333333333";
-const MARKET = "44444444-4444-4444-8444-444444444444";
 
-const post = () =>
-  POST(new NextRequest("http://localhost/api/qr/link", { method: "POST", body: JSON.stringify({ qrCodeId: QR, itemId: ITEM }) }));
+const post = (body: unknown = { qrCodeId: QR, itemId: ITEM }) =>
+  POST(new NextRequest("http://localhost/api/qr/link", { method: "POST", body: JSON.stringify(body) }));
 
-type Results = Record<string, unknown[]>;
-
-/** Each table returns its queued results in call order; filters are recorded per table. */
-function setup(results: Results) {
-  const filters: Record<string, string[][]> = {};
-  mockFrom.mockImplementation((table: string) => {
-    filters[table] ??= [];
-    const next = () => ({ ...chain(results[table].shift(), filters[table]) });
-    return { select: next, update: next };
-  });
-  mockCreateClient.mockResolvedValue({ from: mockFrom });
-  return filters;
-}
-
-const ok = (data: unknown) => ({ data, error: null });
-const happy = (): Results => ({
-  qr_codes: [
-    ok({ id: QR, status: "UNUSED", invalidated_at: null, qr_batches: { market_id: MARKET } }),
-    { data: null, error: null }, // existing link lookup
-    ok({ id: QR, status: "LINKED" }), // link update
-  ],
-  market_enrollments: [ok({ id: "e" })],
-  hanger_rentals: [ok({ id: "r", hanger_count: 5, status: "CONFIRMED" })],
-  items: [
-    { count: 0, error: null }, // rack count
-    ok({ id: ITEM, owner_id: SELLER, status: "WARDROBE", title: "t" }),
-    ok({ id: ITEM, title: "t", status: "RACK", market_id: MARKET }),
-  ],
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockRequireSeller.mockResolvedValue({ id: "seller" });
+  mockCreateClient.mockResolvedValue({ rpc: mockRpc });
 });
 
-beforeEach(() => vi.clearAllMocks());
-
 describe("POST /api/qr/link", () => {
-  it("looks only for a CONFIRMED rental (a PENDING one is not enough)", async () => {
-    const filters = setup(happy());
+  it("links through the database function and returns its result", async () => {
+    const data = { qrCode: { id: QR, status: "LINKED" }, item: { id: ITEM, status: "RACK" } };
+    mockRpc.mockResolvedValue({ data, error: null });
     const res = await post();
     expect(res.status).toBe(200);
-    expect(filters.hanger_rentals).toContainEqual(["eq", "status", "CONFIRMED"]);
+    expect(await res.json()).toEqual({ success: true, data });
+    expect(mockRpc).toHaveBeenCalledWith("link_qr_code_to_item", { p_qr_code_id: QR, p_item_id: ITEM });
   });
 
-  it("refuses with 403 when there is no confirmed rental", async () => {
-    const r = happy();
-    r.hanger_rentals = [{ data: null, error: { message: "no rows" } }];
-    setup(r);
+  it.each([
+    ["42501", "You need a paid hanger rental for this market before linking items", 403],
+    ["42501", "You are not registered for this market", 403],
+    ["42501", "You do not own this item", 403],
+    ["22023", "You have reached your hanger limit. You have rented 1 hanger(s) and have already linked 1 item(s).", 400],
+    ["22023", "Item must be in WARDROBE status to link QR code", 400],
+    ["22023", "QR code is already linked", 400],
+    ["P0002", "QR code not found", 404],
+  ])("refuses (%s) with the database message: %s", async (code, message, status) => {
+    mockRpc.mockResolvedValue({ data: null, error: { code, message } });
     const res = await post();
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toMatch(/paid hanger rental/);
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ success: false, error: message });
   });
 
-  it("maps a database guard refusal (42501) on the code update to 403 with a clear message", async () => {
-    const r = happy();
-    r.qr_codes[2] = { data: null, error: { code: "42501", message: "qr_codes: you may not change this field" } };
-    setup(r);
+  it("returns 400 for an invalid body without calling the database", async () => {
+    const res = await post({ qrCodeId: "nope" });
+    expect(res.status).toBe(400);
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when the seller check fails", async () => {
+    mockRequireSeller.mockRejectedValue(new Error("Authentication required"));
     const res = await post();
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toMatch(/QR code can.t be changed this way/);
+    expect(res.status).toBe(401);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 });
