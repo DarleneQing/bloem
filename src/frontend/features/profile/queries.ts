@@ -62,7 +62,7 @@ export async function getMyPurchaseHistory(): Promise<PurchaseTransaction[]> {
       created_at,
       updated_at,
       item:items(id, title, thumbnail_url, category, status),
-      seller:profiles!transactions_seller_id_fkey(id, first_name, last_name, avatar_url),
+      seller:public_profiles!transactions_seller_id_fkey(id, first_name, last_name, avatar_url),
       market:markets(id, name)
     `)
     .eq("buyer_id", user.id)

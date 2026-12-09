@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
           image_urls,
           thumbnail_url,
           status,
-          owner:profiles!items_owner_id_fkey(
+          owner:public_profiles!items_owner_id_fkey(
             id,
             first_name,
             last_name

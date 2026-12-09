@@ -207,7 +207,7 @@ export async function getQRCodeByCode(code: string) {
         selling_price,
         image_urls,
         thumbnail_url,
-        profiles!items_owner_id_fkey (
+        profiles:public_profiles!items_owner_id_fkey (
           first_name,
           last_name
         )
@@ -251,7 +251,7 @@ export async function getUserTransactions(userId?: string) {
         image_urls,
         thumbnail_url
       ),
-      profiles!transactions_seller_id_fkey (
+      profiles:public_profiles!transactions_seller_id_fkey (
         first_name,
         last_name
       )
@@ -297,7 +297,7 @@ export async function getUserCart(userId?: string) {
           selling_price,
           image_urls,
           thumbnail_url,
-          profiles!items_owner_id_fkey (
+          profiles:public_profiles!items_owner_id_fkey (
             first_name,
             last_name
           )

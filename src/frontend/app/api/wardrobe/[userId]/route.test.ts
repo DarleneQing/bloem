@@ -48,6 +48,15 @@ describe("GET /api/wardrobe/[userId]", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 
+  it("reads the owner from public_profiles, not profiles (migration 058)", async () => {
+    mockFrom.mockReturnValue(
+      buildProfileSelectChain({ data: null, error: { message: "no rows" } })
+    );
+    await GET(request(), { params: Promise.resolve({ userId: UUID }) });
+    expect(mockFrom).toHaveBeenCalledWith("public_profiles");
+    expect(mockFrom).not.toHaveBeenCalledWith("profiles");
+  });
+
   it("returns 404 when profile not found", async () => {
     mockFrom.mockReturnValue(
       buildProfileSelectChain({ data: null, error: { message: "no rows" } })

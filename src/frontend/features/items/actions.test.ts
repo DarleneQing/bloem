@@ -185,6 +185,16 @@ describe("markItemAsSold status guard", () => {
     });
   });
 
+  it("shows a clear message when the database guard refuses (42501)", async () => {
+    mockSoldFlow({ data: null, error: { code: "42501", message: "items: this item is SOLD" } }, []);
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: "This change is not allowed. An item that is in a cart or already sold can no longer be changed.",
+    });
+  });
+
   it("reports a QR tag it knows exists but could not claim", async () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "items") {
@@ -207,6 +217,27 @@ describe("markItemAsSold status guard", () => {
     expect(result).toEqual({
       error:
         "Item marked as sold, but its QR tag could not be updated. Refresh, and contact support if the tag still scans as available.",
+    });
+  });
+
+  it("shows the QR message (not the cart/sold one) when the guard refuses the QR step", async () => {
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "items") {
+        return {
+          select: () => chain({ data: { owner_id: USER_ID, status: "RACK" }, error: null }),
+          update: () => chain({ data: [{ id: ITEM_ID }], error: null }),
+        };
+      }
+      return {
+        select: () => chain({ data: { id: "qr-1" }, error: null }),
+        update: () => chain({ data: null, error: { code: "42501", message: "qr_codes: invalid" } }),
+      };
+    });
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: expect.stringContaining("QR code can't be changed this way"),
     });
   });
 
