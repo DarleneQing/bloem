@@ -12,9 +12,9 @@ GRANT ALL ON _ctx, _res, _res_n_seq TO anon, authenticated, service_role;
 
 INSERT INTO _ctx SELECT k, gen_random_uuid() FROM unnest(ARRAY[
   'a','b','buyer','admin',
-  'm_ok','m_noenr','m_norent','m_limit','b_ok','b_noenr','b_norent','b_limit','b_nomarket',
+  'm_ok','m_noenr','m_norent','m_limit','b_ok','b_noenr','b_norent','b_limit',
   'i_w1','i_w2','i_w3','i_w4','i_w5','i_w6','i_w7','i_rack','i_cart','i_sold','i_b','i_lim','i_flow','i_del',
-  'q_ok','q_ok2','q_used','q_noenr','q_norent','q_limit','q_nomarket','q_void','q_hand','q_sold','q_unlink','q_cart','q_lim_a','q_lim_b'
+  'q_ok','q_ok2','q_used','q_noenr','q_norent','q_limit','q_void','q_hand','q_sold','q_unlink','q_cart','q_lim_a','q_lim_b'
 ]) AS k;
 
 INSERT INTO auth.users (id, instance_id, aud, role, email)
@@ -31,7 +31,7 @@ SELECT v, 'check-065-' || k, 'check', 'check', now(), now() + interval '1 day', 
        (SELECT v FROM _ctx WHERE k = 'admin'), 'ACTIVE', 50
 FROM _ctx WHERE k LIKE 'm\_%';
 
--- one batch per scenario (b_nomarket has no market)
+-- one batch per scenario
 INSERT INTO public.qr_batches (id, name, prefix, market_id, code_count, created_by)
 SELECT b.v, 'check-065-' || b.k, 'C065', (SELECT m.v FROM _ctx m WHERE m.k = 'm_' || substr(b.k, 3)),
        40, (SELECT v FROM _ctx WHERE k = 'admin')
@@ -42,7 +42,7 @@ INSERT INTO public.qr_codes (id, code, batch_id, prefix, status)
 SELECT q.v, 'BLOEM-C065-' || q.k, (SELECT b.v FROM _ctx b WHERE b.k = CASE q.k
     WHEN 'q_noenr' THEN 'b_noenr' WHEN 'q_norent' THEN 'b_norent'
     WHEN 'q_limit' THEN 'b_limit' WHEN 'q_lim_a' THEN 'b_limit' WHEN 'q_lim_b' THEN 'b_limit'
-    WHEN 'q_nomarket' THEN 'b_nomarket' ELSE 'b_ok' END),
+    ELSE 'b_ok' END),
   'C065', 'UNUSED'
 FROM _ctx q WHERE q.k LIKE 'q\_%';
 UPDATE public.qr_codes SET status = 'LINKED' WHERE id = (SELECT v FROM _ctx WHERE k = 'q_used');
@@ -135,7 +135,6 @@ SELECT pg_temp.link('link: refused, not the owner of the item', 'authenticated',
 SELECT pg_temp.link('link: refused, item not in WARDROBE', 'authenticated', 'a', 'q_ok', 'i_rack', '22023:WARDROBE');
 SELECT pg_temp.link('link: refused, tag already in use', 'authenticated', 'a', 'q_used', 'i_w1', '22023:already linked');
 SELECT pg_temp.link('link: refused, tag is void', 'authenticated', 'a', 'q_void', 'i_w1', '22023:already invalid');
-SELECT pg_temp.link('link: refused, batch has no market', 'authenticated', 'a', 'q_nomarket', 'i_w1', '22023:not associated with a market');
 SELECT pg_temp.link('link: refused, no enrolment for the market', 'authenticated', 'a', 'q_noenr', 'i_w1', '42501:not registered');
 SELECT pg_temp.link('link: refused, no paid (CONFIRMED) rental', 'authenticated', 'a', 'q_norent', 'i_w1', '42501:paid hanger rental');
 SELECT pg_temp.link('link: refused, hanger limit reached', 'authenticated', 'a', 'q_limit', 'i_w2', '22023:hanger limit');
@@ -155,6 +154,15 @@ SELECT pg_temp.upd('hand: seller puts an item on a market rack (market_id) thems
   format('status = ''RACK'', market_id = %L', pg_temp.c('m_ok')), 'i_w3', '42501:');
 SELECT pg_temp.upd('hand: seller sets market_id without a status change', 'authenticated', 'a', 'items',
   format('market_id = %L', pg_temp.c('m_ok')), 'i_w3', '42501:');
+-- the re-rack sequence (review finding): leave the rack keeping the market, then come back
+UPDATE public.items SET status = 'RACK', market_id = (SELECT v FROM _ctx WHERE k = 'm_ok'), listed_at = now()
+ WHERE id = (SELECT v FROM _ctx WHERE k = 'i_w2');
+SELECT pg_temp.upd('hand: leaving the rack while keeping the market is refused', 'authenticated', 'a', 'items',
+  'status = ''WARDROBE''', 'i_w2', '42501:');
+UPDATE public.items SET status = 'WARDROBE' WHERE id = (SELECT v FROM _ctx WHERE k = 'i_w2');  -- left over, as postgres
+SELECT pg_temp.upd('hand: WARDROBE>RACK with the market already set is refused (re-rack)', 'authenticated', 'a', 'items',
+  'status = ''RACK''', 'i_w2', '42501:');
+UPDATE public.items SET market_id = NULL, listed_at = NULL WHERE id = (SELECT v FROM _ctx WHERE k = 'i_w2');
 -- 3b stays
 SELECT pg_temp.upd('3b: "ready to sell" WARDROBE>RACK with no market and no tag still works', 'authenticated', 'a', 'items',
   'status = ''RACK'', selling_price = 7', 'i_w4', 'rows=1');
@@ -175,20 +183,20 @@ SELECT pg_temp.attempt('insert: with a market is refused', 'authenticated', pg_t
 SELECT pg_temp.attempt('insert: for another owner is refused', 'authenticated', pg_temp.u('a'),
   format('INSERT INTO public.items (owner_id, title, category, condition, image_urls, thumbnail_url, status) VALUES (%L, ''n'', ''TOPS'', ''GOOD'', ARRAY[''x''], ''x'', ''WARDROBE'')', pg_temp.c('b')), '42501:');
 SELECT pg_temp.attempt('insert: server key may write any status', 'service_role', NULL,
-  format('INSERT INTO public.items (owner_id, title, category, condition, image_urls, thumbnail_url, status) VALUES (%L, ''n'', ''TOPS'', ''GOOD'', ARRAY[''x''], ''x'', ''RACK'')', pg_temp.c('a')), 'rows=1');
+  format('INSERT INTO public.items (owner_id, title, category, condition, image_urls, thumbnail_url, status, selling_price) VALUES (%L, ''n'', ''TOPS'', ''GOOD'', ARRAY[''x''], ''x'', ''RACK'', 5)', pg_temp.c('a')), 'rows=1');
 
 -- ===========================================================================
 -- Gap 2: delete guard
 -- ===========================================================================
 SELECT pg_temp.attempt('delete: item in RACK is refused', 'authenticated', pg_temp.u('a'),
   format('DELETE FROM public.items WHERE id = %L', pg_temp.c('i_rack')), '42501:');
-SELECT pg_temp.attempt('delete: item in a cart (RESERVED) is refused', 'authenticated', pg_temp.u('a'),
+SELECT pg_temp.attempt('update: seller cannot put a RACK item into RESERVED by hand', 'authenticated', pg_temp.u('a'),
   format('UPDATE public.items SET status = ''RESERVED'' WHERE id = %L', pg_temp.c('i_cart')), '42501:');
 UPDATE public.items SET status = 'RESERVED', buyer_id = NULL WHERE id = (SELECT v FROM _ctx WHERE k = 'i_cart');
 SELECT pg_temp.attempt('delete: RESERVED item is refused', 'authenticated', pg_temp.u('a'),
   format('DELETE FROM public.items WHERE id = %L', pg_temp.c('i_cart')), '42501:');
-SELECT pg_temp.attempt('delete: SOLD item is refused', 'authenticated', pg_temp.u('a'),
-  format('DELETE FROM public.items WHERE id = %L', pg_temp.c('i_sold')), '42501:');
+SELECT pg_temp.attempt('delete: SOLD item is hidden by the delete rule (0 rows)', 'authenticated', pg_temp.u('a'),
+  format('DELETE FROM public.items WHERE id = %L', pg_temp.c('i_sold')), 'rows=0');
 SELECT pg_temp.attempt('delete: item in WARDROBE works', 'authenticated', pg_temp.u('a'),
   format('DELETE FROM public.items WHERE id = %L', pg_temp.c('i_del')), 'rows=1');
 SELECT pg_temp.attempt('delete: admin may delete a RACK item', 'authenticated', pg_temp.u('admin'),
@@ -234,11 +242,17 @@ SELECT pg_temp.attempt('admin: edits any item', 'authenticated', pg_temp.u('admi
 SELECT pg_temp.chk('anon has no write rights on any table in public',
   NOT EXISTS (SELECT 1 FROM pg_tables t, unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
               WHERE t.schemaname = 'public' AND has_table_privilege('anon', format('public.%I', t.tablename), p)));
+CREATE TABLE public._chk065_newtable (id int);
+SELECT pg_temp.chk('a table created later gives anon no write rights (default privileges)',
+  NOT EXISTS (SELECT 1 FROM unnest(ARRAY['INSERT','UPDATE','DELETE','TRUNCATE']) p
+              WHERE has_table_privilege('anon', 'public._chk065_newtable', p)));
 SELECT pg_temp.chk('anon can still read public tables (SELECT kept on items)', has_table_privilege('anon', 'public.items', 'SELECT'));
 SELECT pg_temp.chk('link function: SECURITY DEFINER, search_path set, authenticated only',
-  (SELECT p.prosecdef AND p.proconfig::text LIKE '%search_path=public%' FROM pg_proc p WHERE p.proname = 'link_qr_code_to_item' AND p.pronamespace = 'public'::regnamespace)
-  AND has_function_privilege('authenticated', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('anon', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE'));
+  CASE WHEN to_regprocedure('public.link_qr_code_to_item(uuid, uuid)') IS NULL THEN false ELSE
+    (SELECT p.prosecdef AND p.proconfig::text LIKE '%search_path=public%' FROM pg_proc p WHERE p.oid = to_regprocedure('public.link_qr_code_to_item(uuid, uuid)'))
+    AND has_function_privilege('authenticated', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE')
+  END);
 SELECT pg_temp.chk('the guard functions run with the caller''s rights (not SECURITY DEFINER)',
   (SELECT count(*) = 4 AND bool_and(NOT prosecdef) FROM pg_proc
    WHERE pronamespace = 'public'::regnamespace

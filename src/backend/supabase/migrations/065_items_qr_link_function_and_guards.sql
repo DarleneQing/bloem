@@ -77,11 +77,18 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  -- A market rack is entered only through link_qr_code_to_item(). Clearing the
-  -- market (removing from the rack) is still the seller's own move.
-  IF NEW.market_id IS NOT NULL AND NEW.market_id IS DISTINCT FROM OLD.market_id THEN
+  -- A market rack is entered only through link_qr_code_to_item(): a seller may not
+  -- set a market, nor move WARDROBE>RACK with one already set (an item that left
+  -- the rack keeping its market would otherwise re-enter it without a tag), and
+  -- leaving the rack must clear it. 3b (no market) is unaffected.
+  IF NEW.market_id IS NOT NULL
+     AND (NEW.market_id IS DISTINCT FROM OLD.market_id OR v_move = 'WARDROBE>RACK')
+  THEN
     RAISE EXCEPTION 'items: an item goes onto a market rack only by linking a QR tag'
       USING ERRCODE = '42501';
+  END IF;
+  IF v_move = 'RACK>WARDROBE' AND NEW.market_id IS NOT NULL THEN
+    RAISE EXCEPTION 'items: leaving the rack clears the market' USING ERRCODE = '42501';
   END IF;
 
   RETURN NEW;

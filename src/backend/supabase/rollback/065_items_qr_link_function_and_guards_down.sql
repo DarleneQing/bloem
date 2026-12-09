@@ -107,6 +107,7 @@ $$;
 
 -- Visitor (anon) write rights are NOT restored: the per-table state before 065 is not
 -- recorded anywhere, and restoring it blindly would re-open tables 059-063 closed.
+-- The ALTER DEFAULT PRIVILEGES (future tables) is not restored either.
 -- If a public form really needs a visitor write, GRANT it on that one table.
 
 COMMIT;
