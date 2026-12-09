@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Project instructions for AI coding agents working in **bloem**, a circular-fashion pop-up-market platform. This file is the tracked home of the Bloem conventions. Tool-specific files such as `CLAUDE.md` are local and ignored by git; if one exists, it must not contradict this file.
+Project instructions for AI coding agents working in **bloem**, a circular-fashion pop-up-market platform. This file is the tracked home of the Bloem conventions. Tool-specific files such as `CLAUDE.md` are gitignored and local (in agent worktrees `CLAUDE.md` is the Multica runtime brief, not project notes); if one exists, it must not contradict this file.
 
 ## Role
 
@@ -69,6 +69,13 @@ npm run test:run     # Vitest single run
 ### Database migrations
 
 Plain SQL applied via the Supabase Dashboard SQL Editor or `supabase db push`. **Append-only and numbered**: never edit an applied migration, add a new file. Check `src/backend/supabase/migrations/` for the current highest number before adding one. The owner applies migrations by hand; agents never run them against production.
+
+Conventions used since 058 (see 058 to 064):
+
+- One numbered migration, written against the production dump (not the early migration files), with a header comment explaining why and what is out of scope.
+- A check script in `src/backend/supabase/checks/NNN_name_checks.sql` that builds its own rows in one transaction, prints `PASS` / `FAIL` lines, and rolls everything back at the end.
+- A rollback file in `src/backend/supabase/rollback/NNN_name_down.sql`.
+- Never delete data inside a migration; stop with an error that lists the offending rows.
 
 ### Scheduled jobs (cron)
 
@@ -250,7 +257,7 @@ See `src/frontend/env.example`. Non-obvious:
 
 ## Pitfalls
 
-- Do not run `npm install` at the repo root expecting a working app; work in `src/frontend/`
+- Do not run `npm ci` / `npm install` at the repo root expecting a working app; work in `src/frontend/` (`npm ci` there)
 - `node_modules/` may exist at the root and under `src/frontend/`; the app uses `src/frontend/node_modules/`
 - Use `requireAdminServer()` (`lib/auth/utils.ts`) for admin gating in new routes and pages; some older routes still check inline.
 - `next-safe-action` is not used; `.cursor/rules/` may still mention it
