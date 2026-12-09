@@ -81,16 +81,19 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
     const res = await POST(request(), { params: { id: RENTAL_ID } });
     expect(res.status).toBe(200);
 
-    expect(mockPaymentIntentsCreate).toHaveBeenCalledWith({
-      amount: 2500, // 25 CHF * 100
-      currency: "chf",
-      metadata: {
-        kind: "hanger_rental",
-        rental_id: RENTAL_ID,
-        market_id: "market-1",
-        seller_id: "seller-1",
+    expect(mockPaymentIntentsCreate).toHaveBeenCalledWith(
+      {
+        amount: 2500, // 25 CHF * 100
+        currency: "chf",
+        metadata: {
+          kind: "hanger_rental",
+          rental_id: RENTAL_ID,
+          market_id: "market-1",
+          seller_id: "seller-1",
+        },
       },
-    });
+      { idempotencyKey: `hanger-rental-${RENTAL_ID}-2500` }
+    );
   });
 
   it("currency is always 'chf' (never reads any input)", async () => {

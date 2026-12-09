@@ -38,7 +38,6 @@ describe("cancelHangerRental", () => {
     const result = await cancelHangerRental(rentalId);
 
     expect(rpc).toHaveBeenCalledWith("rpc_cancel_hanger_rental", {
-      p_seller: "user-1",
       p_rental: rentalId,
     });
     expect(result).toEqual({ success: true });
