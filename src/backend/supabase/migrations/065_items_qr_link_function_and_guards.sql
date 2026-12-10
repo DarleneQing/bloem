@@ -11,6 +11,7 @@
 --      writes tag and item together, all or nothing). The guards below then refuse
 --      the by-hand path: a seller moving a tag UNUSED>LINKED, or setting an item's
 --      market_id to a market.
+--      Also: no WARDROBE<>RACK move by hand while a LINKED tag points at the item.
 --   3b. NOT changed: WARDROBE>RACK with no market and no tag ("ready to sell" at
 --      upload, moveItemToRack) keeps working (owner decision 2026-12-09).
 --   4. qr_codes guard looks at the item: a tag becomes SOLD only when its item is
@@ -89,6 +90,17 @@ BEGIN
   END IF;
   IF v_move = 'RACK>WARDROBE' AND NEW.market_id IS NOT NULL THEN
     RAISE EXCEPTION 'items: leaving the rack clears the market' USING ERRCODE = '42501';
+  END IF;
+
+  -- Moving between wardrobe and rack by hand is refused while a tag is still linked
+  -- to the item (otherwise a tagged item could be re-listed with "ready to sell"
+  -- and its tag reused for a second item on the same hanger). removeFromRack frees
+  -- the tag first, so it passes; 3b acts on tag-free wardrobe items.
+  IF v_move IN ('WARDROBE>RACK', 'RACK>WARDROBE')
+     AND EXISTS (SELECT 1 FROM public.qr_codes q WHERE q.item_id = NEW.id AND q.status = 'LINKED')
+  THEN
+    RAISE EXCEPTION 'items: this item still has a linked QR tag; remove it from the rack through the app'
+      USING ERRCODE = '42501';
   END IF;
 
   RETURN NEW;
@@ -339,5 +351,11 @@ GRANT EXECUTE ON FUNCTION public.link_qr_code_to_item(uuid, uuid) TO authenticat
 -- ============================================================================
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   ON ALL TABLES IN SCHEMA public FROM anon;
+
+-- Tables created later by `postgres` (SQL editor, migrations) do not hand visitors
+-- write rights again. The default for tables created by `supabase_admin` cannot be
+-- changed by `postgres`; migrations here run as postgres.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLES FROM anon;
 
 COMMIT;

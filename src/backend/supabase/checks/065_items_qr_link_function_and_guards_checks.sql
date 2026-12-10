@@ -168,6 +168,16 @@ SELECT pg_temp.upd('3b: "ready to sell" WARDROBE>RACK with no market and no tag 
   'status = ''RACK'', selling_price = 7', 'i_w4', 'rows=1');
 SELECT pg_temp.upd('remove from rack: RACK>WARDROBE clears market', 'authenticated', 'a', 'items',
   'status = ''WARDROBE'', market_id = NULL, listed_at = NULL', 'i_lim', 'rows=1');
+-- tag still linked (round 2): leaving or entering the rack by hand is refused
+UPDATE public.items SET status = 'RACK' WHERE id = (SELECT v FROM _ctx WHERE k = 'i_lim');
+UPDATE public.qr_codes SET status = 'LINKED', item_id = (SELECT v FROM _ctx WHERE k = 'i_lim'), linked_at = now()
+ WHERE id = (SELECT v FROM _ctx WHERE k = 'q_lim_a');
+SELECT pg_temp.upd('hand: RACK>WARDROBE keeping the tag linked is refused', 'authenticated', 'a', 'items',
+  'status = ''WARDROBE'', market_id = NULL, listed_at = NULL', 'i_lim', '42501:');
+UPDATE public.items SET status = 'WARDROBE' WHERE id = (SELECT v FROM _ctx WHERE k = 'i_lim');  -- left over, as postgres
+SELECT pg_temp.upd('hand: WARDROBE>RACK ("ready to sell") with a tag still linked is refused', 'authenticated', 'a', 'items',
+  'status = ''RACK'', selling_price = 7', 'i_lim', '42501:');
+UPDATE public.qr_codes SET status = 'UNUSED', item_id = NULL, linked_at = NULL WHERE id = (SELECT v FROM _ctx WHERE k = 'q_lim_a');
 
 -- ===========================================================================
 -- Gap 1: insert guard
