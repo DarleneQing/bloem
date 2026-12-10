@@ -192,7 +192,7 @@ describe("Stripe routes never leak secret material in responses", () => {
 
     const res = await POST(
       new Request("http://x", { method: "POST" }) as never,
-      { params: { id: "rental-1" } }
+      { params: Promise.resolve({ id: "rental-1" }) }
     );
     await assertNoLeak(res);
   });
@@ -261,7 +261,7 @@ describe("Stripe routes never leak secret material in responses", () => {
 
     const res = await POST(
       new Request("http://x", { method: "POST" }) as never,
-      { params: { id: "u-1" } }
+      { params: Promise.resolve({ id: "u-1" }) }
     );
     await assertNoLeak(res);
   });

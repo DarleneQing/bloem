@@ -44,14 +44,14 @@ function makeRequest() {
 describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
   it("401 when unauthenticated", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(401);
   });
 
   it("404 when rental not found (or not owned by user)", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: SELLER_ID } } });
     mockFrom.mockReturnValue(rentalQueryChain({ data: null, error: { message: "missing" } }));
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(404);
   });
 
@@ -69,7 +69,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
         error: null,
       })
     );
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(400);
   });
 
@@ -87,7 +87,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
         error: null,
       })
     );
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(400);
   });
 
@@ -110,7 +110,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
       client_secret: "pi_test_secret",
     });
 
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.clientSecret).toBe("pi_test_secret");
@@ -153,7 +153,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent", () => {
       client_secret: null,
     });
 
-    const response = await POST(makeRequest(), { params: { id: RENTAL_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(response.status).toBe(500);
   });
 });

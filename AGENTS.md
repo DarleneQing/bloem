@@ -18,7 +18,7 @@ Monorepo with three deployment surfaces:
 
 ```
 bloem/
-├── src/frontend/              # Next.js 14 App Router app (the real codebase)
+├── src/frontend/              # Next.js 15 App Router app (the real codebase)
 ├── src/backend/supabase/      # Versioned SQL migrations (001_…sql, 002_…sql, …)
 ├── supabase/functions/        # Deno Supabase Edge Functions (manual recovery only — see Scheduled jobs)
 ├── src/assets/                # Brand fonts (Gordita, Lexend Deca) via next/font/local
@@ -39,7 +39,7 @@ npm ci               # Install dependencies from the lockfile
 npm run dev          # Dev server at http://localhost:3000
 npm run build        # Production build (also type-checks)
 npm run start        # Run production build
-npm run lint         # ESLint (next/core-web-vitals)
+npm run lint         # ESLint 9 flat config (eslint.config.mjs, next/core-web-vitals)
 npm run typecheck    # tsc --noEmit
 npm run test:run     # Vitest single run
 ```
@@ -124,7 +124,7 @@ Skip any section that has nothing for it. Keep entries factual; this is not a ma
 
 ### Routing and rendering
 
-- **App Router** (`app/`), Next.js 14, React 18. Default to **Server Components**; use `"use client"` only for browser APIs, controlled inputs, or `useState`/`useEffect`.
+- **App Router** (`app/`), Next.js 15, React 18. Default to **Server Components**; use `"use client"` only for browser APIs, controlled inputs, or `useState`/`useEffect`.
 - Protected routes: `app/(authenticated)/` → `layout.tsx` wraps `<ProtectedRoute>` (`components/auth/protected-route.tsx`), a server component that redirects to `/auth/sign-in` when there is no session. Do not duplicate auth checks in child pages.
 - Public auth routes: `app/auth/{sign-in,sign-up,callback,confirm-email,reset-password,update-password}`
 - `middleware.ts` → `lib/supabase/middleware.ts:updateSession` refreshes the session cookie on every request.

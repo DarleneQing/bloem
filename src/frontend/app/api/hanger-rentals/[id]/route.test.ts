@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
 import { DELETE, PUT } from "./route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const params = { params: { id: ID } };
+const params = { params: Promise.resolve({ id: ID }) };
 
 function mockRpc(result: unknown) {
   const single = vi.fn().mockResolvedValue(result);

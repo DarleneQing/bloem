@@ -10,10 +10,8 @@ import { z } from "zod";
  * DELETE /api/carts/items/[id]
  * Remove item from cart (automatically returns item to RACK via trigger)
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const cartItemId = params.id;
 

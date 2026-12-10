@@ -78,7 +78,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       client_secret: "pi_1_secret",
     });
 
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(200);
 
     expect(mockPaymentIntentsCreate).toHaveBeenCalledWith(
@@ -114,7 +114,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       client_secret: "pi_2_secret",
     });
 
-    await POST(request(), { params: { id: RENTAL_ID } });
+    await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(mockPaymentIntentsCreate.mock.calls[0][0].currency).toBe("chf");
   });
 
@@ -136,7 +136,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       client_secret: "pi_3_secret",
     });
 
-    await POST(request(), { params: { id: RENTAL_ID } });
+    await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(mockPaymentIntentsCreate.mock.calls[0][0].amount).toBe(1234);
   });
 
@@ -153,7 +153,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
         error: null,
       })
     );
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(400);
     expect(mockPaymentIntentsCreate).not.toHaveBeenCalled();
     const body = await res.json();
@@ -178,7 +178,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       client_secret: "secret",
     });
 
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(200);
     expect(mockPaymentIntentsCreate.mock.calls[0][0].amount).toBe(50);
   });
@@ -187,7 +187,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
     mockFrom.mockReturnValue(
       rentalSelectChain({ data: null, error: { message: "no rows" } })
     );
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(404);
     expect(mockPaymentIntentsCreate).not.toHaveBeenCalled();
   });
@@ -205,7 +205,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
         error: null,
       })
     );
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(400);
     expect(mockPaymentIntentsCreate).not.toHaveBeenCalled();
   });
@@ -224,7 +224,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       })
     );
     mockPaymentIntentsCreate.mockRejectedValue(new Error("Stripe is down"));
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(500);
   });
 
@@ -245,7 +245,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
       id: "pi_x",
       client_secret: null,
     });
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     expect(res.status).toBe(500);
   });
 
@@ -266,7 +266,7 @@ describe("POST /api/hanger-rentals/[id]/payment-intent — metadata & currency",
     err.stack = "...sk_live_DO_NOT_LEAK...";
     mockPaymentIntentsCreate.mockRejectedValue(err);
 
-    const res = await POST(request(), { params: { id: RENTAL_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: RENTAL_ID }) });
     const body = await res.text();
     expect(body).not.toContain("sk_live_");
     expect(body).not.toContain("DO_NOT_LEAK");

@@ -7,10 +7,8 @@ import { syncProfile as syncMarketingAudience } from "@/lib/email/audiences";
  * POST /api/admin/users/[id]/suspend
  * Toggle account suspension (reversible).
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const admin = await requireAdminServer();
     const supabase = await createClient();

@@ -12,10 +12,8 @@ import { removeContact } from "@/lib/email/audiences";
  * GET /api/admin/users/[id]
  * Get specific user details (Admin only)
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
@@ -104,10 +102,8 @@ export async function GET(
  * PATCH /api/admin/users/[id]
  * Update user details (Admin only)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
@@ -160,10 +156,8 @@ export async function PATCH(
  * DELETE /api/admin/users/[id]
  * Delete user account (Admin only)
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();

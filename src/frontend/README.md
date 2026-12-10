@@ -1,6 +1,6 @@
 # Bloem Frontend
 
-This is the Next.js 14 frontend application for the Bloem circular fashion marketplace.
+This is the Next.js 15 frontend application for the Bloem circular fashion marketplace.
 
 ## Getting Started
 
@@ -20,7 +20,7 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 ## Tech Stack
 
-- **Framework**: Next.js 14 (App Router)
+- **Framework**: Next.js 15 (App Router)
 - **Language**: TypeScript (strict mode)
 - **Styling**: Tailwind CSS
 - **UI Components**: Shadcn UI + Radix UI
