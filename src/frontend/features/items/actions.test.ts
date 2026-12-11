@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { uploadItem, updateItem, markItemAsSold } from "./actions";
+import { uploadItem, updateItem, markItemAsSold, deleteItem } from "./actions";
 import { chain } from "@/tests/helpers/postgrest-chain";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -247,5 +247,29 @@ describe("markItemAsSold status guard", () => {
     const result = await markItemAsSold(ITEM_ID);
 
     expect(result).toEqual({ success: true });
+  });
+});
+
+describe("deleteItem", () => {
+  const mockDelete = (status: string, deleteResult: unknown = { error: null }) =>
+    mockFrom.mockImplementation(() => ({
+      select: () => chain({ data: { owner_id: USER_ID, status, image_urls: [] }, error: null }),
+      delete: vi.fn().mockReturnValue(chain(deleteResult)),
+    }));
+
+  it("deletes an item that is in the wardrobe", async () => {
+    mockDelete("WARDROBE");
+    expect(await deleteItem(ITEM_ID)).toEqual({ success: true });
+  });
+
+  it.each(["RACK", "RESERVED"])("refuses a %s item with a clear message, without calling delete", async (status) => {
+    mockDelete(status);
+    const result = await deleteItem(ITEM_ID);
+    expect(result).toEqual({ error: "Take the item off the rack first, then delete it" });
+  });
+
+  it("maps a database guard refusal (42501) to the same message", async () => {
+    mockDelete("WARDROBE", { error: { code: "42501", message: "items: only an item in the wardrobe can be deleted" } });
+    expect(await deleteItem(ITEM_ID)).toEqual({ error: "Take the item off the rack first, then delete it" });
   });
 });

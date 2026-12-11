@@ -181,11 +181,16 @@ export async function deleteItem(itemId: string) {
     return { error: "Cannot delete items that are sold" };
   }
 
+  // The database refuses anything but WARDROBE (migration 065).
+  if (item.status !== "WARDROBE") {
+    return { error: "Take the item off the rack first, then delete it" };
+  }
+
   // Delete the item
   const { error } = await supabase.from("items").delete().eq("id", itemId);
 
   if (error) {
-    return { error: error.message };
+    return { error: isGuardRefusal(error) ? "Take the item off the rack first, then delete it" : error.message };
   }
 
   // Note: Image cleanup from storage would be handled separately
