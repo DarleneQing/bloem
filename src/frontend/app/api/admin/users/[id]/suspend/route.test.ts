@@ -53,7 +53,7 @@ function makeRequest() {
 describe("POST /api/admin/users/[id]/suspend", () => {
   it("rejects suspending your own account", async () => {
     const response = await POST(makeRequest(), {
-      params: { id: ADMIN_ID },
+      params: Promise.resolve({ id: ADMIN_ID }),
     });
     expect(response.status).toBe(400);
     const body = await response.json();
@@ -62,7 +62,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
 
   it("returns 500 when admin gate throws", async () => {
     requireAdminServerMock.mockRejectedValue(new Error("not admin"));
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     // Route catches and returns 500 generic error.
     expect(response.status).toBe(500);
   });
@@ -71,7 +71,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
     mockFrom.mockReturnValue(
       buildFetchChain({ data: null, error: { message: "no rows" } })
     );
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(response.status).toBe(404);
   });
 
@@ -82,7 +82,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
         error: null,
       })
     );
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(response.status).toBe(400);
     const body = await response.json();
     expect(body.error).toMatch(/admin/i);
@@ -104,7 +104,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
       });
     });
 
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.success).toBe(true);
@@ -131,7 +131,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
       });
     });
 
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.data.suspended).toBe(false);
@@ -150,7 +150,7 @@ describe("POST /api/admin/users/[id]/suspend", () => {
       return buildUpdateChain({ data: null, error: { message: "constraint" } });
     });
 
-    const response = await POST(makeRequest(), { params: { id: TARGET_ID } });
+    const response = await POST(makeRequest(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(response.status).toBe(500);
   });
 });

@@ -6,7 +6,8 @@ const updateSchema = z.object({
   hangerCount: z.number().int().min(1).max(100),
 });
 
-export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const id = params.id;
     const body = await request.json().catch(() => ({}));
@@ -22,13 +23,13 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
     }
 
     const { data, error } = await supabase
-      .rpc("rpc_update_hanger_rental_quantity", { p_seller: user.id, p_rental: id, p_new_count: parsed.data.hangerCount })
+      .rpc("rpc_update_hanger_rental_quantity", { p_rental: id, p_new_count: parsed.data.hangerCount })
       .single();
 
     if (error) {
       const msg = (error as any).message || "Failed to update hanger rental";
       const code = (error as any).code;
-      const status = code === "23514" ? 409 : code === "40401" ? 404 : 500;
+      const status = code === "23514" ? 409 : code === "40401" ? 404 : code === "42501" ? 403 : 500;
       return NextResponse.json({ success: false, error: msg }, { status });
     }
 
@@ -38,7 +39,8 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const id = params.id;
     const supabase = await createClient();
@@ -48,12 +50,12 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
     }
 
     const { error } = await supabase
-      .rpc("rpc_cancel_hanger_rental", { p_seller: user.id, p_rental: id });
+      .rpc("rpc_cancel_hanger_rental", { p_rental: id });
 
     if (error) {
       const msg = (error as any).message || "Failed to cancel hanger rental";
       const code = (error as any).code;
-      const status = code === "40401" ? 404 : 500;
+      const status = code === "40401" ? 404 : code === "42501" ? 403 : 500;
       return NextResponse.json({ success: false, error: msg }, { status });
     }
 

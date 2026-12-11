@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { uploadItem, updateItem, markItemAsSold } from "./actions";
+import { uploadItem, updateItem, markItemAsSold, deleteItem } from "./actions";
 import { chain } from "@/tests/helpers/postgrest-chain";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -185,6 +185,16 @@ describe("markItemAsSold status guard", () => {
     });
   });
 
+  it("shows a clear message when the database guard refuses (42501)", async () => {
+    mockSoldFlow({ data: null, error: { code: "42501", message: "items: this item is SOLD" } }, []);
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: "This change is not allowed. An item that is in a cart or already sold can no longer be changed.",
+    });
+  });
+
   it("reports a QR tag it knows exists but could not claim", async () => {
     mockFrom.mockImplementation((table: string) => {
       if (table === "items") {
@@ -210,11 +220,56 @@ describe("markItemAsSold status guard", () => {
     });
   });
 
+  it("shows the QR message (not the cart/sold one) when the guard refuses the QR step", async () => {
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "items") {
+        return {
+          select: () => chain({ data: { owner_id: USER_ID, status: "RACK" }, error: null }),
+          update: () => chain({ data: [{ id: ITEM_ID }], error: null }),
+        };
+      }
+      return {
+        select: () => chain({ data: { id: "qr-1" }, error: null }),
+        update: () => chain({ data: null, error: { code: "42501", message: "qr_codes: invalid" } }),
+      };
+    });
+
+    const result = await markItemAsSold(ITEM_ID);
+
+    expect(result).toEqual({
+      error: expect.stringContaining("QR code can't be changed this way"),
+    });
+  });
+
   it("succeeds for a RACK item that never carried a QR tag", async () => {
     mockSoldFlow({ data: [{ id: ITEM_ID }], error: null }, [], null);
 
     const result = await markItemAsSold(ITEM_ID);
 
     expect(result).toEqual({ success: true });
+  });
+});
+
+describe("deleteItem", () => {
+  const mockDelete = (status: string, deleteResult: unknown = { error: null }) =>
+    mockFrom.mockImplementation(() => ({
+      select: () => chain({ data: { owner_id: USER_ID, status, image_urls: [] }, error: null }),
+      delete: vi.fn().mockReturnValue(chain(deleteResult)),
+    }));
+
+  it("deletes an item that is in the wardrobe", async () => {
+    mockDelete("WARDROBE");
+    expect(await deleteItem(ITEM_ID)).toEqual({ success: true });
+  });
+
+  it.each(["RACK", "RESERVED"])("refuses a %s item with a clear message, without calling delete", async (status) => {
+    mockDelete(status);
+    const result = await deleteItem(ITEM_ID);
+    expect(result).toEqual({ error: "Take the item off the rack first, then delete it" });
+  });
+
+  it("maps a database guard refusal (42501) to the same message", async () => {
+    mockDelete("WARDROBE", { error: { code: "42501", message: "items: only an item in the wardrobe can be deleted" } });
+    expect(await deleteItem(ITEM_ID)).toEqual({ error: "Take the item off the rack first, then delete it" });
   });
 });

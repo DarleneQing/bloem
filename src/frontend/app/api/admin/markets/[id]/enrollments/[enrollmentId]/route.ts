@@ -25,8 +25,9 @@ async function requireAdmin(supabase: Awaited<ReturnType<typeof createClient>>) 
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string; enrollmentId: string } }
+  props: { params: Promise<{ id: string; enrollmentId: string }> }
 ) {
+  const params = await props.params;
   try {
     const supabase = await createClient();
     const auth = await requireAdmin(supabase);
