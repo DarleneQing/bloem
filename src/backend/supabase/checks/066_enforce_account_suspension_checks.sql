@@ -385,10 +385,15 @@ SELECT pg_temp.chk('helpers: SECURITY DEFINER with a fixed search_path',
       AND proname IN ('is_user_suspended', 'current_user_is_suspended', 'suspended_user_ids',
                       'suspended_owner_hides_item')));
 SELECT pg_temp.chk('is_user_suspended() is not callable by visitors or signed-in users; the rule helpers are',
-  NOT has_function_privilege('anon', 'public.is_user_suspended(uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('authenticated', 'public.is_user_suspended(uuid)', 'EXECUTE')
-  AND has_function_privilege('anon', 'public.suspended_user_ids()', 'EXECUTE')
-  AND has_function_privilege('authenticated', 'public.current_user_is_suspended()', 'EXECUTE'));
+  -- to_regprocedure first: before 066 the functions do not exist and this must say FAIL, not error
+  CASE WHEN to_regprocedure('public.is_user_suspended(uuid)') IS NULL
+         OR to_regprocedure('public.suspended_user_ids()') IS NULL
+         OR to_regprocedure('public.current_user_is_suspended()') IS NULL THEN false ELSE
+    NOT has_function_privilege('anon', 'public.is_user_suspended(uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.is_user_suspended(uuid)', 'EXECUTE')
+    AND has_function_privilege('anon', 'public.suspended_user_ids()', 'EXECUTE')
+    AND has_function_privilege('authenticated', 'public.current_user_is_suspended()', 'EXECUTE')
+  END);
 
 -- ===========================================================================
 -- Phase 3: unsuspend (an admin clears the date); nothing to repair by hand
