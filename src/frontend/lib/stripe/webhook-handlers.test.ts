@@ -136,6 +136,7 @@ describe("handleCheckoutSessionCompleted", () => {
       data: {
         object: {
           id: "cs_test",
+          payment_status: "paid",
           metadata: {
             kind: "cart_checkout",
             cart_id: "cart-1",
@@ -143,6 +144,83 @@ describe("handleCheckoutSessionCompleted", () => {
             item_ids: "item-1",
           },
           payment_intent: "pi_test",
+        },
+      },
+    } as unknown as Stripe.Event);
+
+    expect(mockInsert).toHaveBeenCalled();
+  });
+
+  it.each(["unpaid", "no_payment_required", undefined])(
+    "does not fulfil a completed session whose payment_status is %s (delayed payment not yet received)",
+    async (paymentStatus) => {
+      mockCartFulfillmentChain([
+        {
+          id: "ci-1",
+          item_id: "item-1",
+          items: {
+            id: "item-1",
+            owner_id: "seller-1",
+            market_id: "market-1",
+            selling_price: 20,
+            status: "RESERVED",
+          },
+        },
+      ]);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await handleCheckoutSessionCompleted({
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_delayed",
+            payment_status: paymentStatus,
+            metadata: {
+              kind: "cart_checkout",
+              cart_id: "cart-1",
+              buyer_id: "buyer-1",
+              item_ids: "item-1",
+            },
+            payment_intent: "pi_delayed",
+          },
+        },
+      } as unknown as Stripe.Event);
+
+      expect(mockFrom).not.toHaveBeenCalled();
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    }
+  );
+
+  it("fulfils when the async payment succeeds later (same handler, payment_status now paid)", async () => {
+    mockCartFulfillmentChain([
+      {
+        id: "ci-1",
+        item_id: "item-1",
+        items: {
+          id: "item-1",
+          owner_id: "seller-1",
+          market_id: "market-1",
+          selling_price: 20,
+          status: "RESERVED",
+        },
+      },
+    ]);
+
+    await handleCheckoutSessionCompleted({
+      type: "checkout.session.async_payment_succeeded",
+      data: {
+        object: {
+          id: "cs_delayed",
+          payment_status: "paid",
+          metadata: {
+            kind: "cart_checkout",
+            cart_id: "cart-1",
+            buyer_id: "buyer-1",
+            item_ids: "item-1",
+          },
+          payment_intent: "pi_delayed",
         },
       },
     } as unknown as Stripe.Event);
@@ -158,6 +236,7 @@ describe("handleCheckoutSessionCompleted", () => {
         data: {
           object: {
             id: "cs_test",
+            payment_status: "paid",
             metadata: {
               kind: "cart_checkout",
               cart_id: "cart-1",

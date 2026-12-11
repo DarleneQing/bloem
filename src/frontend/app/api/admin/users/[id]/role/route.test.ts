@@ -46,7 +46,7 @@ describe("PATCH /api/admin/users/[id]/role", () => {
   it("returns 500 when admin gate throws (caught)", async () => {
     mockRequireAdminServer.mockRejectedValue(new Error("not admin"));
     const res = await PATCH(request({ role: "ADMIN" }), {
-      params: { id: TARGET_ID },
+      params: Promise.resolve({ id: TARGET_ID }),
     });
     expect(res.status).toBe(500);
   });
@@ -56,7 +56,7 @@ describe("PATCH /api/admin/users/[id]/role", () => {
     [{ role: "" }, "empty role"],
     [{ role: "SUPERUSER" }, "unknown role"],
   ])("returns 400 for %s", async (body, _label) => {
-    const res = await PATCH(request(body), { params: { id: TARGET_ID } });
+    const res = await PATCH(request(body), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(res.status).toBe(400);
   });
 
@@ -68,7 +68,7 @@ describe("PATCH /api/admin/users/[id]/role", () => {
       })
     );
     const res = await PATCH(request({ role: "ADMIN" }), {
-      params: { id: TARGET_ID },
+      params: Promise.resolve({ id: TARGET_ID }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -84,7 +84,7 @@ describe("PATCH /api/admin/users/[id]/role", () => {
       })
     );
     const res = await PATCH(request({ role: "USER" }), {
-      params: { id: TARGET_ID },
+      params: Promise.resolve({ id: TARGET_ID }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -96,7 +96,7 @@ describe("PATCH /api/admin/users/[id]/role", () => {
       buildUpdateChain({ data: null, error: { message: "fk violation" } })
     );
     const res = await PATCH(request({ role: "ADMIN" }), {
-      params: { id: TARGET_ID },
+      params: Promise.resolve({ id: TARGET_ID }),
     });
     expect(res.status).toBe(500);
   });

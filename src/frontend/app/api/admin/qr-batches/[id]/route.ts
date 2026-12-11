@@ -11,10 +11,8 @@ import { requireAdminServer } from "@/lib/auth/utils";
  * Delete a QR batch (Admin only)
  * Note: This will also delete all QR codes in the batch due to CASCADE
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();

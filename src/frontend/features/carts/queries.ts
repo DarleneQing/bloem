@@ -50,7 +50,7 @@ const CART_ITEM_WITH_ITEM_SELECT = `
     brands(id, name),
     sizes(id, name),
     colors(id, name, hex_code),
-    profiles!items_owner_id_fkey(id, first_name, last_name, email)
+    profiles:public_profiles!items_owner_id_fkey(id, first_name, last_name)
   )
 ` as const;
 
