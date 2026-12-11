@@ -1,6 +1,7 @@
 -- Checks for migration 067 (items in a cart count against the hanger limit).
--- Run in the Supabase SQL editor (as postgres), once BEFORE 067 (the line marked
--- "067:" must say FAIL) and once AFTER (all PASS). Same harness as checks/065:
+-- Run in the Supabase SQL editor (as postgres), once BEFORE 067 and once AFTER.
+-- BEFORE: 5 of the 13 lines say FAIL: the '067:' lines and the lines after the first of
+-- them (B stays on the rack and takes the hanger). AFTER: all 13 PASS. Same harness as checks/065:
 -- ONE transaction, aborted by the final error so nothing is saved; read the
 -- report in the error box. Own data. Needs 065 and 066 applied.
 
@@ -136,7 +137,7 @@ SELECT pg_temp.link('B removed: link C works', 'authenticated', 'a', 'q3', 'i3',
 
 -- C goes into a cart and is then paid for (webhook): the hanger is free again
 UPDATE public.items SET status = 'RESERVED' WHERE id = (SELECT v FROM _ctx WHERE k = 'i3');
-SELECT pg_temp.link('C in a cart: link D refused', 'authenticated', 'a', 'q4', 'i4', '22023:hanger limit');
+SELECT pg_temp.link('067: C in a cart: link D refused', 'authenticated', 'a', 'q4', 'i4', '22023:hanger limit');
 UPDATE public.items SET status = 'SOLD', buyer_id = (SELECT v FROM _ctx WHERE k = 'buyer'), sold_at = now()
  WHERE id = (SELECT v FROM _ctx WHERE k = 'i3');
 UPDATE public.qr_codes SET status = 'SOLD' WHERE id = (SELECT v FROM _ctx WHERE k = 'q3');
@@ -152,7 +153,7 @@ SELECT pg_temp.chk('link function: SECURITY DEFINER, search_path set, authentica
   AND has_function_privilege('authenticated', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.link_qr_code_to_item(uuid, uuid)', 'EXECUTE'));
 
--- ---- result: every row must say PASS (before 067 only the '067:' lines may say FAIL) ----
+-- ---- result: every row must say PASS (before 067: 5 of 13 say FAIL, the '067:' lines and the ones after the first; after: all PASS) ----
 DO $$
 DECLARE report text;
 BEGIN
