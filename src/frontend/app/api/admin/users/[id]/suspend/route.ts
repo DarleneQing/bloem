@@ -2,10 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminServer } from "@/lib/auth/utils";
 import { syncProfile as syncMarketingAudience } from "@/lib/email/audiences";
+import {
+  buildSuspendSummary,
+  buildUnsuspendSummary,
+  type SuspensionSummary,
+  type UnsuspendSummary,
+} from "@/lib/admin/suspension-summary";
 
 /**
  * POST /api/admin/users/[id]/suspend
  * Toggle account suspension (reversible).
+ *
+ * Suspending calls the database function admin_suspend_account() (migration 066):
+ * one transaction that sets the date, empties the cart, sets approved registrations
+ * back to PENDING and cancels unpaid rentals. The response carries what it touched
+ * (`summary`), shown once on the admin users screen and never stored.
+ * Unsuspending only clears the date and restores nothing; the response lists the
+ * registrations still waiting for approval.
  */
 export async function POST(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -38,23 +51,38 @@ export async function POST(_request: NextRequest, props: { params: Promise<{ id:
     }
 
     const suspend = target.suspended_at == null;
-    const suspendedAt = suspend ? new Date().toISOString() : null;
+    let user: { id: string; suspended_at: string | null };
+    let summary: SuspensionSummary | UnsuspendSummary;
 
-    const { data: user, error: updateError } = await supabase
-      .from("profiles")
-      .update({
-        suspended_at: suspendedAt,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", params.id)
-      .select("id, suspended_at")
-      .single();
+    if (suspend) {
+      const { data: result, error: rpcError } = await supabase.rpc("admin_suspend_account", {
+        p_user: params.id,
+      });
+      if (rpcError || !result) {
+        return NextResponse.json(
+          { success: false, error: "Failed to update suspension status" },
+          { status: rpcError?.code === "22023" ? 400 : 500 }
+        );
+      }
+      const outcome = result as Record<string, unknown>;
+      user = { id: params.id, suspended_at: String(outcome.suspended_at) };
+      summary = await buildSuspendSummary(supabase, params.id, outcome);
+    } else {
+      const { data: updated, error: updateError } = await supabase
+        .from("profiles")
+        .update({ suspended_at: null, updated_at: new Date().toISOString() })
+        .eq("id", params.id)
+        .select("id, suspended_at")
+        .single();
 
-    if (updateError) {
-      return NextResponse.json(
-        { success: false, error: "Failed to update suspension status" },
-        { status: 500 }
-      );
+      if (updateError || !updated) {
+        return NextResponse.json(
+          { success: false, error: "Failed to update suspension status" },
+          { status: 500 }
+        );
+      }
+      user = updated;
+      summary = await buildUnsuspendSummary(supabase, params.id);
     }
 
     // Suspended users must be removed from all marketing audiences regardless
@@ -80,6 +108,7 @@ export async function POST(_request: NextRequest, props: { params: Promise<{ id:
       data: {
         user,
         suspended: suspend,
+        summary,
       },
     });
   } catch {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { linkQrCode } from "./qr-link";
+import { ACCOUNT_SUSPENDED_MESSAGE } from "@/lib/auth/suspension";
 
 const run = (res: { data: unknown; error: { code: string; message: string } | null }) =>
   linkQrCode({ rpc: vi.fn().mockResolvedValue(res) } as never, "q", "i");
@@ -18,8 +19,16 @@ describe("linkQrCode", () => {
     ["42501", "You are not registered for this market", 403],
     ["42501", "You do not own this item", 403],
     ["42501", "Authentication required", 401],
+    ["42501", "Your registration for this market is not approved", 403],
   ])("maps %s '%s' to %i and keeps the message", async (code, message, status) => {
     expect(await run({ data: null, error: { code, message } })).toEqual({ error: message, status });
+  });
+
+  it("shows the shared account-suspended message when the database refuses a suspended user", async () => {
+    expect(await run({ data: null, error: { code: "42501", message: "account_suspended" } })).toEqual({
+      error: ACCOUNT_SUSPENDED_MESSAGE,
+      status: 403,
+    });
   });
 
   it("hides an unknown database error behind a generic 500", async () => {

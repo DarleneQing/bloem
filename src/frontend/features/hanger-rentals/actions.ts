@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { mapSuspensionRefusal } from "@/lib/auth/suspension";
 import { createHangerRentalSchema, updateHangerRentalSchema, hangerRentalIdSchema } from "./validations";
 import { CreateHangerRentalInput, UpdateHangerRentalInput } from "@/types/rentals";
 
@@ -30,7 +31,9 @@ export async function createHangerRental(input: CreateHangerRentalInput) {
     .single();
 
   if (rpcError) {
-    const errorMsg = (rpcError as any).message || (rpcError as any).details || rpcError?.code || "Failed to create hanger rental";
+    const errorMsg = mapSuspensionRefusal(
+      (rpcError as any).message || (rpcError as any).details || rpcError?.code || "Failed to create hanger rental"
+    );
     console.error("RPC Error:", rpcError);
     return { error: errorMsg } as const;
   }
@@ -50,7 +53,7 @@ export async function updateHangerRental(input: UpdateHangerRentalInput) {
   const { data: updated, error: rpcError } = await supabase
     .rpc("rpc_update_hanger_rental_quantity", { p_rental: id, p_new_count: hangerCount })
     .single();
-  if (rpcError) return { error: (rpcError as any).message || "Failed" } as const;
+  if (rpcError) return { error: mapSuspensionRefusal((rpcError as any).message || "Failed") } as const;
   return { success: true, data: updated } as const;
 }
 
@@ -66,7 +69,7 @@ export async function cancelHangerRental(id: string) {
 
   const { error: rpcError } = await supabase
     .rpc("rpc_cancel_hanger_rental", { p_rental: rentalId });
-  if (rpcError) return { error: (rpcError as any).message || "Failed" } as const;
+  if (rpcError) return { error: mapSuspensionRefusal((rpcError as any).message || "Failed") } as const;
   return { success: true } as const;
 }
 

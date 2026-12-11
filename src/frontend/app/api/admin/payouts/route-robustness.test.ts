@@ -280,6 +280,26 @@ describe("POST /api/admin/payouts — robustness", () => {
       expect(mockTransfersCreate).not.toHaveBeenCalled();
     });
 
+    it("refuses a suspended seller with a message that says why, before any Stripe call", async () => {
+      setupHappyPathThrough({
+        sales: [{ seller_amount: 100 }],
+        sellerProfile: {
+          first_name: "A",
+          last_name: "B",
+          iban: "CH9300762011623852957",
+          bank_name: "UBS",
+          account_holder_name: "AB",
+          stripe_account_id: "acct_1ABC",
+          stripe_payouts_enabled: true,
+          suspended_at: "2026-12-01T00:00:00Z",
+        },
+      });
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/suspended/i);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+    });
+
     it("rejects when stripe_payouts_enabled is false (account exists but not verified)", async () => {
       setupHappyPathThrough({
         sales: [{ seller_amount: 100 }],

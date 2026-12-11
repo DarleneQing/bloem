@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mapSuspensionRefusal } from "@/lib/auth/suspension";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -27,7 +28,7 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
       .single();
 
     if (error) {
-      const msg = (error as any).message || "Failed to update hanger rental";
+      const msg = mapSuspensionRefusal((error as any).message || "Failed to update hanger rental");
       const code = (error as any).code;
       const status = code === "23514" ? 409 : code === "40401" ? 404 : code === "42501" ? 403 : 500;
       return NextResponse.json({ success: false, error: msg }, { status });
@@ -53,7 +54,7 @@ export async function DELETE(_request: NextRequest, props: { params: Promise<{ i
       .rpc("rpc_cancel_hanger_rental", { p_rental: id });
 
     if (error) {
-      const msg = (error as any).message || "Failed to cancel hanger rental";
+      const msg = mapSuspensionRefusal((error as any).message || "Failed to cancel hanger rental");
       const code = (error as any).code;
       const status = code === "40401" ? 404 : code === "42501" ? 403 : 500;
       return NextResponse.json({ success: false, error: msg }, { status });

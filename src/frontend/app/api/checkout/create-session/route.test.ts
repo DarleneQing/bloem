@@ -1,4 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The route reads the caller's own profile row to refuse a suspended user before Stripe.
+const profileState = { suspendedAt: null as string | null };
+const profileChain = () => {
+  const c = {
+    select: () => c,
+    eq: () => c,
+    maybeSingle: () => Promise.resolve({ data: { suspended_at: profileState.suspendedAt }, error: null }),
+  };
+  return c;
+};
 import { POST } from "./route";
 
 const mockGetUser = vi.fn();
@@ -9,7 +20,7 @@ const mockSessionsCreate = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     auth: { getUser: mockGetUser },
-    from: mockFrom,
+    from: (table: string) => (table === "profiles" ? profileChain() : mockFrom(table)),
   })),
 }));
 
@@ -41,6 +52,7 @@ function buildCartQueryChain(result: { data: unknown; error: unknown }) {
 
 describe("POST /api/checkout/create-session", () => {
   beforeEach(() => {
+    profileState.suspendedAt = null;
     vi.clearAllMocks();
     mockCheckRateLimit.mockResolvedValue({
       success: true,
@@ -56,6 +68,17 @@ describe("POST /api/checkout/create-session", () => {
 
     const response = await POST();
     expect(response.status).toBe(401);
+  });
+
+  it("returns 403 for a suspended user, before any cart read or Stripe call", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-1" } } });
+    profileState.suspendedAt = "2026-12-01T00:00:00Z";
+
+    const response = await POST();
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toMatch(/suspended/i);
+    expect(mockFrom).not.toHaveBeenCalled();
+    expect(mockSessionsCreate).not.toHaveBeenCalled();
   });
 
   it("returns 400 when cart is empty", async () => {
