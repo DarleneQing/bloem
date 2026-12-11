@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { mapSuspensionRefusal } from "@/lib/auth/suspension";
 
 type LinkResult =
   | { data: { qrCode: Record<string, unknown>; item: Record<string, unknown> } }
@@ -10,6 +11,8 @@ type LinkResult =
  * rental, hanger limit) and writes tag and item together, so both callers
  * (POST /api/qr/link and the linkQRCodeToItem action) share this one path.
  * Its refusals carry a readable message; the SQLSTATE picks the HTTP status.
+ * Migration 066 adds two refusals: `account_suspended` (shown as the shared
+ * suspended message) and "Your registration for this market is not approved".
  */
 export async function linkQrCode(
   supabase: Pick<SupabaseClient, "rpc">,
@@ -29,7 +32,10 @@ export async function linkQrCode(
     case "22023":
       return { error: error.message, status: 400 };
     case "42501":
-      return { error: error.message, status: error.message === "Authentication required" ? 401 : 403 };
+      return {
+        error: mapSuspensionRefusal(error.message),
+        status: error.message === "Authentication required" ? 401 : 403,
+      };
     default:
       return { error: "Failed to link QR code", status: 500 };
   }

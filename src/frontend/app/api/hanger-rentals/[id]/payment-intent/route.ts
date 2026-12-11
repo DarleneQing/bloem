@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getStripe } from "@/lib/stripe/server";
 import { chfToStripeCents } from "@/lib/stripe/fees";
+import { ACCOUNT_SUSPENDED_MESSAGE, isUserSuspended } from "@/lib/auth/suspension";
 
 export async function POST(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -13,6 +14,11 @@ export async function POST(_request: NextRequest, props: { params: Promise<{ id:
 
     if (!user) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    }
+
+    // Before any Stripe call: the database cannot stop one.
+    if (await isUserSuspended(supabase, user.id)) {
+      return NextResponse.json({ error: ACCOUNT_SUSPENDED_MESSAGE }, { status: 403 });
     }
 
     const { data: rental, error: rentalError } = await supabase

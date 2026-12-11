@@ -119,6 +119,10 @@ function mapReservationErrorResponse(error: PostgrestError) {
     return NextResponse.json({ success: false, error: userMessage }, { status: 401 });
   }
 
+  if (message.includes("account_suspended")) {
+    return NextResponse.json({ success: false, error: userMessage }, { status: 403 });
+  }
+
   if (message.includes("item_not_found")) {
     return NextResponse.json({ success: false, error: userMessage }, { status: 404 });
   }
