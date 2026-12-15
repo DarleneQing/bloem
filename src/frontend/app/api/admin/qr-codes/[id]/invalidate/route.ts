@@ -11,10 +11,8 @@ import { qrCodeInvalidationSchema } from "@/lib/validations/schemas";
  * POST /api/admin/qr-codes/[id]/invalidate
  * Invalidate a QR code (Admin only)
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();

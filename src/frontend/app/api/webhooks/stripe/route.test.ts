@@ -125,7 +125,7 @@ describe("POST /api/webhooks/stripe — idempotency claim", () => {
     expect(mockHandleCheckoutSessionCompleted).not.toHaveBeenCalled();
   });
 
-  it("returns 200 (skip) when another worker is PENDING the event", async () => {
+  it("returns 409 (Stripe retries) when another worker holds a fresh PENDING claim", async () => {
     mockConstructEvent.mockReturnValue({
       id: "evt_2",
       type: "account.updated",
@@ -134,7 +134,28 @@ describe("POST /api/webhooks/stripe — idempotency claim", () => {
       buildWebhookEventsChain({ existing: { status: "PENDING" } })
     );
     const response = await POST(makeRequest({ signature: "ok" }));
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
+    expect(mockHandleAccountUpdated).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when the insert race is lost to a worker that is still PENDING", async () => {
+    mockConstructEvent.mockReturnValue({ id: "evt_race", type: "account.updated" });
+    const chain = buildWebhookEventsChain({
+      existing: null,
+      insertError: { code: "23505" },
+    });
+    // 1st lookup: no row. After the 23505 the re-read finds the winner PENDING.
+    const maybeSingle = vi
+      .fn()
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { status: "PENDING" }, error: null });
+    chain.select = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({ maybeSingle }),
+    });
+    mockFrom.mockReturnValue(chain);
+
+    const response = await POST(makeRequest({ signature: "ok" }));
+    expect(response.status).toBe(409);
     expect(mockHandleAccountUpdated).not.toHaveBeenCalled();
   });
 
@@ -177,6 +198,7 @@ describe("POST /api/webhooks/stripe — dispatch by event type", () => {
   it.each([
     ["account.updated", "mockHandleAccountUpdated"],
     ["checkout.session.completed", "mockHandleCheckoutSessionCompleted"],
+    ["checkout.session.async_payment_succeeded", "mockHandleCheckoutSessionCompleted"],
     ["payment_intent.succeeded", "mockHandlePaymentIntentSucceeded"],
     ["payment_intent.payment_failed", "mockHandlePaymentIntentFailed"],
     ["charge.refunded", "mockHandleChargeRefunded"],

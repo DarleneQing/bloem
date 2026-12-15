@@ -56,14 +56,14 @@ describe("POST /api/admin/qr-codes/[id]/invalidate", () => {
   it("returns 500 when admin gate throws", async () => {
     mockRequireAdminServer.mockRejectedValue(new Error("not admin"));
     const res = await POST(request({ reason: "Lost" }), {
-      params: { id: QR_UUID },
+      params: Promise.resolve({ id: QR_UUID }),
     });
     expect(res.status).toBe(500);
   });
 
   it("returns 400 for invalid UUID format", async () => {
     const res = await POST(request({ reason: "Lost" }), {
-      params: { id: "not-a-uuid" },
+      params: Promise.resolve({ id: "not-a-uuid" }),
     });
     expect(res.status).toBe(400);
     const body = await res.json();
@@ -71,7 +71,7 @@ describe("POST /api/admin/qr-codes/[id]/invalidate", () => {
   });
 
   it("returns 400 when reason is missing/empty (Zod validation)", async () => {
-    const res = await POST(request({}), { params: { id: QR_UUID } });
+    const res = await POST(request({}), { params: Promise.resolve({ id: QR_UUID }) });
     expect(res.status).toBe(400);
     const body = await res.json();
     expect(body.details).toBeTruthy();
@@ -87,7 +87,7 @@ describe("POST /api/admin/qr-codes/[id]/invalidate", () => {
       return buildUpdateChain({ data: null, error: null });
     });
     const res = await POST(request({ reason: "Lost" }), {
-      params: { id: QR_UUID },
+      params: Promise.resolve({ id: QR_UUID }),
     });
     expect(res.status).toBe(404);
   });

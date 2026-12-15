@@ -11,10 +11,8 @@ import { syncProfile as syncMarketingAudience } from "@/lib/email/audiences";
  * PATCH /api/admin/users/[id]/role
  * Update user role (Admin only)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();

@@ -12,7 +12,8 @@ interface HomePageProps {
   searchParams: Promise<{ shop?: string }>;
 }
 
-export default async function HomePage({ searchParams }: HomePageProps) {
+export default async function HomePage(props: HomePageProps) {
+  const searchParams = await props.searchParams;
   const [profile, items, resolvedSearchParams] = await Promise.all([
     getUserProfileServer(),
     getDiscoverableRackItems(24),

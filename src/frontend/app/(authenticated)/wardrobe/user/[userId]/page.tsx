@@ -24,7 +24,7 @@ export default async function PublicWardrobePage({
   const supabase = await createClient();
 
   const { data: ownerProfile } = await supabase
-    .from("profiles")
+    .from("public_profiles")
     .select(
       "id, first_name, last_name, avatar_url, stripe_payouts_enabled, created_at, wardrobe_status"
     )

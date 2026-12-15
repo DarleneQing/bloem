@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { mapSuspensionRefusal } from "@/lib/auth/suspension";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -40,11 +41,11 @@ export async function POST(request: NextRequest) {
 
     // Use RPC to enforce atomic capacity and limits
     const { data, error } = await supabase
-      .rpc("rpc_create_hanger_rental", { p_seller: user.id, p_market: marketId, p_count: hangerCount })
+      .rpc("rpc_create_hanger_rental", { p_market: marketId, p_count: hangerCount })
       .single();
 
     if (error) {
-      const msg = (error as any).message || "Failed to create hanger rental";
+      const msg = mapSuspensionRefusal((error as any).message || "Failed to create hanger rental");
       const code = (error as any).code;
       const status = code === "23514" ? 409 : code === "40401" ? 404 : code === "42501" ? 403 : 500;
       return NextResponse.json({ success: false, error: msg }, { status });

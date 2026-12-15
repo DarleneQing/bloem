@@ -1,3 +1,5 @@
+import { ACCOUNT_SUSPENDED_MESSAGE } from "@/lib/auth/suspension";
+
 /** Minimal PostgREST error shape from Supabase RPC calls. */
 export interface ReservationRpcError {
   message?: string;
@@ -7,6 +9,10 @@ export interface ReservationRpcError {
 /** Map rpc_reserve_cart_item errors to user-facing messages. */
 export function mapReservationRpcError(error: ReservationRpcError): string {
   const message = error.message ?? "";
+
+  if (message.includes("account_suspended")) {
+    return ACCOUNT_SUSPENDED_MESSAGE;
+  }
 
   if (message.includes("not_authenticated")) {
     return "Not authenticated";

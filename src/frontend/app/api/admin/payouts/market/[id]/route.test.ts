@@ -54,7 +54,7 @@ beforeEach(() => {
 describe("GET /api/admin/payouts/market/[id]", () => {
   it("returns 401 when unauthenticated", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(401);
   });
 
@@ -63,14 +63,14 @@ describe("GET /api/admin/payouts/market/[id]", () => {
     mockFrom.mockReturnValueOnce(
       selectChain({ data: { role: "USER" }, error: null })
     );
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(403);
   });
 
   it("returns 403 when profile row is missing", async () => {
     mockGetUser.mockResolvedValue({ data: { user: ADMIN_USER }, error: null });
     mockFrom.mockReturnValueOnce(selectChain({ data: null, error: null }));
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(403);
   });
 
@@ -79,7 +79,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
     mockFrom
       .mockReturnValueOnce(selectChain({ data: { role: "ADMIN" }, error: null }))
       .mockReturnValueOnce(selectChain({ data: null, error: { message: "down" } }));
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(500);
   });
 
@@ -89,7 +89,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
       .mockReturnValueOnce(selectChain({ data: { role: "ADMIN" }, error: null }))
       .mockReturnValueOnce(selectChain({ data: [], error: null }))
       .mockReturnValueOnce(selectChain({ data: null, error: { message: "down" } }));
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(500);
   });
 
@@ -140,7 +140,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
         })
       );
 
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data.marketId).toBe(MARKET_ID);
@@ -190,7 +190,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
       // profiles lookup with empty sellerIds → route falls back to nil UUID
       .mockReturnValueOnce(selectChain({ data: [], error: null }));
 
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data.sellers).toEqual([]);
@@ -226,7 +226,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
         })
       );
 
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     const body = await res.json();
     // The null-seller row contributes nothing; A gets 25.
     expect(body.data.sellers).toHaveLength(1);
@@ -263,7 +263,7 @@ describe("GET /api/admin/payouts/market/[id]", () => {
         })
       );
 
-    const res = await GET(request(), { params: { id: MARKET_ID } });
+    const res = await GET(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     const body = await res.json();
     expect(body.data.sellers[0].amountOwed).toBe(50); // 33.333 + 16.667 → rounded
   });

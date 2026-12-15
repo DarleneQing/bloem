@@ -4,19 +4,16 @@
  * The existing route.test.ts covers the 401/403/Zod/MIN/account-not-ready
  * gates. This file covers the failure modes that touch real money:
  *
- *   1. Stripe `transfers.create` throws → the payout row was already inserted
- *      with status=REQUESTED. The next operator-initiated payout retry MUST
- *      see the previous attempt in the `computeSellerOwed` net so the same
- *      money is never sent twice. (Verified via the existing math test in
- *      the main file; this file adds the explicit "transfer throws" path.)
+ *   1. Stripe `transfers.create` throws → a definitive refusal sets the row to
+ *      FAILED (502); anything ambiguous leaves it REQUESTED (502, manual check)
+ *      so it still counts as paid and blocks a second payout.
  *
  *   2. Payout row insert fails → NO Stripe transfer is attempted (no money
  *      moves out). The route returns 500 with the DB error message.
  *
  *   3. Stripe transfer succeeds but the subsequent `payouts.update` fails →
- *      money has moved but our row still says REQUESTED. This is the worst
- *      case; the test documents current behavior (returns 200 because the
- *      route does not check the update error) — flagged for follow-up.
+ *      money has moved but our row still says REQUESTED. The route logs it and
+ *      still returns 200.
  *
  *   4. amountOwed math: net = sum(seller_amount of COMPLETED PURCHASE tx)
  *      − sum(amount of any REQUESTED/PROCESSING/COMPLETED payouts). A
@@ -26,13 +23,18 @@
  *      or webhook secret to the client.
  */
 
+import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockGetUser, mockFrom, mockTransfersCreate } = vi.hoisted(() => ({
-  mockGetUser: vi.fn(),
-  mockFrom: vi.fn(),
-  mockTransfersCreate: vi.fn(),
-}));
+const { mockGetUser, mockFrom, mockTransfersCreate, mockGetStripe } = vi.hoisted(() => {
+  const mockTransfersCreate = vi.fn();
+  return {
+    mockGetUser: vi.fn(),
+    mockFrom: vi.fn(),
+    mockTransfersCreate,
+    mockGetStripe: vi.fn(() => ({ transfers: { create: mockTransfersCreate } })),
+  };
+});
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -42,9 +44,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/stripe/server", () => ({
-  getStripe: () => ({
-    transfers: { create: mockTransfersCreate },
-  }),
+  getStripe: () => mockGetStripe(),
 }));
 
 import { POST } from "./route";
@@ -103,6 +103,11 @@ function setupHappyPathThrough(
     paid?: Array<{ amount: number }>;
     sellerProfile?: Record<string, unknown> | null;
     payoutInsert?: { data: unknown; error: unknown };
+    salesError?: unknown;
+    paidError?: unknown;
+    updateError?: unknown;
+    recheckPaid?: Array<{ amount: number }>;
+    recheckPaidError?: unknown;
   } = {}
 ) {
   mockGetUser.mockResolvedValue({ data: { user: ADMIN_USER }, error: null });
@@ -113,10 +118,17 @@ function setupHappyPathThrough(
   //   3. payouts (computeSellerOwed paid-out)
   //   4. profiles (seller info)
   //   5. payouts (insert new row)
-  //   6. payouts (update with transfer id, set status PROCESSING)
+  //   6-7. transactions + payouts again (re-check with the new row counted)
+  //   8. payouts (update with transfer id, set status PROCESSING / FAILED)
   const adminProfile = selectChain({ data: { role: "ADMIN" }, error: null });
-  const sales = selectChain({ data: options.sales ?? [{ seller_amount: 100 }], error: null });
-  const paid = selectChain({ data: options.paid ?? [], error: null });
+  const sales = selectChain({
+    data: options.salesError ? null : options.sales ?? [{ seller_amount: 100 }],
+    error: options.salesError ?? null,
+  });
+  const paid = selectChain({
+    data: options.paidError ? null : options.paid ?? [],
+    error: options.paidError ?? null,
+  });
   const seller = selectChain({
     data:
       options.sellerProfile !== undefined
@@ -132,10 +144,20 @@ function setupHappyPathThrough(
           },
     error: null,
   });
+  // Re-read after the insert: by default it now includes the new row (= everything owed), so owed is 0.
+  const owedNow =
+    (options.sales ?? [{ seller_amount: 100 }]).reduce((t, r) => t + r.seller_amount, 0) -
+    (options.paid ?? []).reduce((t, r) => t + r.amount, 0);
+  const recheckPaid = selectChain({
+    data: options.recheckPaidError
+      ? null
+      : options.recheckPaid ?? [...(options.paid ?? []), { amount: owedNow }],
+    error: options.recheckPaidError ?? null,
+  });
   const insert = insertSelectSingleChain(
     options.payoutInsert ?? { data: { id: "payout-1" }, error: null }
   );
-  const update = updateEqChain({ error: null });
+  const update = updateEqChain({ error: options.updateError ?? null });
 
   let call = 0;
   mockFrom.mockImplementation(() => {
@@ -152,13 +174,17 @@ function setupHappyPathThrough(
       case 5:
         return insert;
       case 6:
+        return sales;
+      case 7:
+        return recheckPaid;
+      case 8:
         return update;
       default:
         throw new Error(`unexpected supabase.from() call #${call}`);
     }
   });
 
-  return { sales, paid, seller, insert, update };
+  return { sales, paid, seller, insert, update, fromCalls: () => call };
 }
 
 beforeEach(() => {
@@ -192,7 +218,8 @@ describe("POST /api/admin/payouts — robustness", () => {
         expect.objectContaining({
           amount: 6500,
           currency: "chf",
-        })
+        }),
+        expect.anything()
       );
     });
 
@@ -253,6 +280,26 @@ describe("POST /api/admin/payouts — robustness", () => {
       expect(mockTransfersCreate).not.toHaveBeenCalled();
     });
 
+    it("refuses a suspended seller with a message that says why, before any Stripe call", async () => {
+      setupHappyPathThrough({
+        sales: [{ seller_amount: 100 }],
+        sellerProfile: {
+          first_name: "A",
+          last_name: "B",
+          iban: "CH9300762011623852957",
+          bank_name: "UBS",
+          account_holder_name: "AB",
+          stripe_account_id: "acct_1ABC",
+          stripe_payouts_enabled: true,
+          suspended_at: "2026-12-01T00:00:00Z",
+        },
+      });
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/suspended/i);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+    });
+
     it("rejects when stripe_payouts_enabled is false (account exists but not verified)", async () => {
       setupHappyPathThrough({
         sales: [{ seller_amount: 100 }],
@@ -276,6 +323,7 @@ describe("POST /api/admin/payouts — robustness", () => {
 
   describe("partial-failure: payout row insert fails → no Stripe call", () => {
     it("returns 500 and never calls Stripe transfers.create", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       setupHappyPathThrough({
         sales: [{ seller_amount: 100 }],
         payoutInsert: { data: null, error: { message: "fk violation" } },
@@ -285,41 +333,191 @@ describe("POST /api/admin/payouts — robustness", () => {
       expect(res.status).toBe(500);
       expect(mockTransfersCreate).not.toHaveBeenCalled();
       const body = await res.json();
-      // Route currently echoes insert error message back. Verify we don't
-      // leak any sensitive substring (defensive).
-      expect(body.error).toBe("fk violation");
+      // The DB error is logged, not echoed back.
+      expect(body.error).toBe("Could not create payout");
+      expect(JSON.stringify(body)).not.toContain("fk violation");
+      errSpy.mockRestore();
     });
   });
 
-  describe("partial-failure: Stripe transfer throws", () => {
-    it("returns 500 and leaves the payout row at REQUESTED (next retry uses it as already-paid)", async () => {
-      setupHappyPathThrough({
-        sales: [{ seller_amount: 100 }],
-      });
-      mockTransfersCreate.mockRejectedValue(
-        new Error("StripeAPIError: rate limited")
-      );
+  describe("partial-failure: read of sales or past payouts fails", () => {
+    it.each([
+      { name: "sales read fails", opts: { salesError: { message: "boom" } } },
+      { name: "past payouts read fails", opts: { paidError: { message: "boom" } } },
+    ])("$name -> 500, no insert, no Stripe call", async ({ opts }) => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { fromCalls } = setupHappyPathThrough(opts);
 
       const res = await POST(request(VALID_BODY));
       expect(res.status).toBe(500);
-      const body = await res.json();
-      expect(body.error).toMatch(/internal/i);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+      // admin check + the two reads only: no seller lookup, no insert
+      expect(fromCalls()).toBe(3);
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("double click: a payout is already REQUESTED", () => {
+    it("unique violation (23505) -> 409 and no Stripe call", async () => {
+      setupHappyPathThrough({
+        payoutInsert: { data: null, error: { code: "23505", message: "duplicate key" } },
+      });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/already in progress/i);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("re-check after the insert (another payout went out in between)", () => {
+    it("owed below 0 -> row FAILED, 409, no Stripe call", async () => {
+      const { update } = setupHappyPathThrough({
+        sales: [{ seller_amount: 100 }],
+        recheckPaid: [{ amount: 100 }, { amount: 100 }], // a concurrent payout plus ours
+      });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(409);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+      expect(update.update).toHaveBeenCalledWith({ status: "FAILED" });
+    });
+
+    it("re-check read fails -> row FAILED, 500, no Stripe call", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { update } = setupHappyPathThrough({ recheckPaidError: { message: "boom" } });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(500);
+      expect(mockTransfersCreate).not.toHaveBeenCalled();
+      expect(update.update).toHaveBeenCalledWith({ status: "FAILED" });
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("Stripe client is resolved before the insert", () => {
+    it("a missing Stripe key -> 500, no payout row inserted", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { insert } = setupHappyPathThrough();
+      mockGetStripe.mockImplementationOnce(() => {
+        throw new Error("STRIPE_SECRET_KEY is not set");
+      });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(500);
+      expect(insert.insert).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("Stripe transfer idempotency", () => {
+    it("passes an idempotencyKey derived from the payout row id", async () => {
+      setupHappyPathThrough();
+      mockTransfersCreate.mockResolvedValue({ id: "tr_1" });
+
+      await POST(request(VALID_BODY));
+      expect(mockTransfersCreate.mock.calls[0][1]).toEqual({ idempotencyKey: "payout_payout-1" });
+    });
+  });
+
+  describe("partial-failure: Stripe refuses the transfer (definitive)", () => {
+    const refusals = [
+      { name: "invalid request", err: () => new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", message: "No such destination" }) },
+      { name: "card error", err: () => new Stripe.errors.StripeCardError({ type: "card_error", message: "declined" }) },
+      { name: "permission error", err: () => new Stripe.errors.StripePermissionError({ type: "invalid_request_error", message: "no access" }) },
+      { name: "other 4xx", err: () => Object.assign(new Error("bad"), { type: "StripeSomethingElse", statusCode: 400 }) },
+    ];
+
+    it.each(refusals)("$name -> row set to FAILED, 502, generic message", async ({ err }) => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { update } = setupHappyPathThrough();
+      mockTransfersCreate.mockRejectedValue(err());
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(502);
+      expect((await res.json()).error).toBe("Stripe declined the transfer");
+      expect(update.update).toHaveBeenCalledWith({ status: "FAILED" });
+      expect(update.update.mock.results[0].value.eq).toHaveBeenCalledWith("id", "payout-1");
+      errSpy.mockRestore();
+    });
+
+    it("still answers 502 when marking the row FAILED fails", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      setupHappyPathThrough({ updateError: { message: "db down" } });
+      mockTransfersCreate.mockRejectedValue(
+        new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", message: "x" })
+      );
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(502);
+      expect(errSpy).toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("partial-failure: Stripe outcome unknown (ambiguous)", () => {
+    const ambiguous = [
+      { name: "connection error", err: () => new Stripe.errors.StripeConnectionError({ type: "api_error", message: "socket hang up" }) },
+      { name: "5xx api error", err: () => new Stripe.errors.StripeAPIError({ type: "api_error", message: "oops", statusCode: 500 }) },
+      { name: "idempotency conflict (409)", err: () => new Stripe.errors.StripeIdempotencyError({ type: "idempotency_error", message: "in use", statusCode: 409 }) },
+      { name: "rate limit (429)", err: () => new Stripe.errors.StripeRateLimitError({ type: "invalid_request_error", message: "slow down", statusCode: 429 }) },
+      { name: "plain Error (timeout)", err: () => new Error("ETIMEDOUT") },
+    ];
+
+    it.each(ambiguous)("$name -> row stays REQUESTED, 502, manual-check message", async ({ err }) => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { fromCalls } = setupHappyPathThrough();
+      mockTransfersCreate.mockRejectedValue(err());
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(502);
+      expect((await res.json()).error).toMatch(/check this payout in stripe/i);
+      // admin check, 2 reads, seller, insert, 2 re-check reads: the row is never updated
+      expect(fromCalls()).toBe(7);
+      errSpy.mockRestore();
     });
 
     it("does not leak Stripe error details that contain key material", async () => {
-      setupHappyPathThrough({
-        sales: [{ seller_amount: 100 }],
-      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      setupHappyPathThrough();
       const err: Error & { stack?: string } = new Error(
         "Stripe SDK error referencing sk_live_FAKESHOULDNEVERLEAK"
       );
-      err.stack = "...sk_live_FAKESHOULDNEVERLEAK..."; // simulate stack containing secret
+      err.stack = "...sk_live_FAKESHOULDNEVERLEAK...";
       mockTransfersCreate.mockRejectedValue(err);
 
-      const res = await POST(request(VALID_BODY));
-      const body = await res.text();
+      const body = await (await POST(request(VALID_BODY))).text();
       expect(body).not.toContain("sk_live_");
       expect(body).not.toContain("FAKESHOULDNEVERLEAK");
+      errSpy.mockRestore();
+    });
+  });
+
+  describe("partial-failure: transfer sent but the final row update fails", () => {
+    it("still returns 200 and logs the failure", async () => {
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      setupHappyPathThrough({ updateError: { message: "db down" } });
+      mockTransfersCreate.mockResolvedValue({ id: "tr_sent" });
+
+      const res = await POST(request(VALID_BODY));
+      expect(res.status).toBe(200);
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining("transfer sent but row update failed"),
+        "payout-1",
+        "tr_sent",
+        expect.anything()
+      );
+      errSpy.mockRestore();
+    });
+
+    it("sets PROCESSING with the transfer id on success", async () => {
+      const { update } = setupHappyPathThrough();
+      mockTransfersCreate.mockResolvedValue({ id: "tr_ok" });
+
+      await POST(request(VALID_BODY));
+      expect(update.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "PROCESSING", stripe_transfer_id: "tr_ok" })
+      );
     });
   });
 

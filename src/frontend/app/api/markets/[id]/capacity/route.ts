@@ -6,7 +6,8 @@ import {
   USER_VISIBLE_MARKET_STATUS,
 } from "@/lib/markets/user-visibility";
 
-export async function GET(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const supabase = await createClient();
     const { data: m, error } = await supabase

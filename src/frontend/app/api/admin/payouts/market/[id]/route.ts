@@ -20,10 +20,8 @@ async function requireAdmin(supabase: Awaited<ReturnType<typeof createClient>>) 
   return { user };
 }
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const supabase = await createClient();
   const auth = await requireAdmin(supabase);
   if ("error" in auth && auth.error) return auth.error;

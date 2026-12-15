@@ -2,12 +2,11 @@ import { requireAdminServer } from "@/lib/auth/utils";
 import { AdminMarketApplications } from "@/components/admin/AdminMarketApplications";
 
 interface AdminMarketApplicationsPageProps {
-  params: { marketId: string };
+  params: Promise<{ marketId: string }>;
 }
 
-export default async function AdminMarketApplicationsPage({
-  params,
-}: AdminMarketApplicationsPageProps) {
+export default async function AdminMarketApplicationsPage(props: AdminMarketApplicationsPageProps) {
+  const params = await props.params;
   await requireAdminServer();
 
   return (

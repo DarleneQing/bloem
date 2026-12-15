@@ -16,10 +16,8 @@ import { MAX_RESERVATION_EXTENSIONS } from "@/types/carts";
  * POST /api/carts/items/[id]/extend
  * Extend reservation by 15 minutes, capped at 1 hour from reserved_at.
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const cartItemId = params.id;
 

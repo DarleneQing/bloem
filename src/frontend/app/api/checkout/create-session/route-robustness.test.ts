@@ -13,6 +13,17 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The route reads the caller's own profile row to refuse a suspended user before Stripe.
+const profileState = { suspendedAt: null as string | null };
+const profileChain = () => {
+  const c = {
+    select: () => c,
+    eq: () => c,
+    maybeSingle: () => Promise.resolve({ data: { suspended_at: profileState.suspendedAt }, error: null }),
+  };
+  return c;
+};
+
 const { mockGetUser, mockFrom, mockCheckRateLimit, mockSessionsCreate } =
   vi.hoisted(() => ({
     mockGetUser: vi.fn(),
@@ -24,7 +35,7 @@ const { mockGetUser, mockFrom, mockCheckRateLimit, mockSessionsCreate } =
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     auth: { getUser: mockGetUser },
-    from: mockFrom,
+    from: (table: string) => (table === "profiles" ? profileChain() : mockFrom(table)),
   })),
 }));
 
@@ -56,6 +67,7 @@ function chain(result: { data: unknown; error: unknown }) {
 }
 
 beforeEach(() => {
+    profileState.suspendedAt = null;
   vi.clearAllMocks();
   mockCheckRateLimit.mockResolvedValue({
     success: true,

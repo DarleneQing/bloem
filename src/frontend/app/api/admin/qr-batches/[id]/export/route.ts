@@ -11,10 +11,8 @@ import { requireAdminServer } from "@/lib/auth/utils";
  * Export QR batch as PDF (Admin only)
  * Returns JSON with QR code data for client-side PDF generation
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
