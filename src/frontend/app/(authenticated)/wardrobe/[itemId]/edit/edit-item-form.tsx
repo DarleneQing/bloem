@@ -57,7 +57,7 @@ export function EditItemForm({ item, isActiveSeller }: EditItemFormProps) {
   const category = watch("category");
   const description = watch("description") ?? "";
   const sellingPrice = watch("sellingPrice");
-  const previousCategory = useRef<string | undefined>();
+  const previousCategory = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     async function loadStaticData() {

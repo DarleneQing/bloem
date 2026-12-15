@@ -103,7 +103,7 @@ type ImageCropContextType = {
   imgSrc: string;
   crop: PercentCrop | undefined;
   completedCrop: PixelCrop | null;
-  imgRef: RefObject<HTMLImageElement>;
+  imgRef: RefObject<HTMLImageElement | null>;
   onCrop?: (croppedImage: string) => void;
   reactCropProps: Omit<ReactCropProps, 'onChange' | 'onComplete' | 'children'>;
   handleChange: (pixelCrop: PixelCrop, percentCrop: PercentCrop) => void;
