@@ -8,6 +8,12 @@ import { Input } from "@/components/ui/input";
 import { UserViewDialog } from "./UserViewDialog";
 import { UserEditDialog } from "./UserEditDialog";
 import { UserDeleteDialog } from "./UserDeleteDialog";
+import { SuspensionSummaryPanel } from "./SuspensionSummaryPanel";
+import {
+  suspendSummaryView,
+  unsuspendSummaryView,
+  type SummaryView,
+} from "@/lib/admin/suspension-summary-view";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -279,6 +285,7 @@ export function AdminUserManagement() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [suspensionReport, setSuspensionReport] = useState<{ title: string; view: SummaryView } | null>(null);
 
   const fetchUsers = async () => {
     try {
@@ -420,6 +427,14 @@ export function AdminUserManagement() {
           suspended ? "User suspended — they cannot use the platform" : "User unsuspended"
         );
         setTimeout(() => setSuccessMessage(null), 3000);
+        const name = `${user.first_name} ${user.last_name}`.trim() || user.email;
+        const summary = data.data?.summary;
+        if (summary) {
+          setSuspensionReport({
+            title: suspended ? `What suspending ${name} touched` : `After unsuspending ${name}`,
+            view: suspended ? suspendSummaryView(summary) : unsuspendSummaryView(summary),
+          });
+        }
       } else {
         setError(data.error || "Failed to update suspension status");
       }
@@ -519,6 +534,14 @@ export function AdminUserManagement() {
           </button>
         ))}
       </div>
+
+      {suspensionReport && (
+        <SuspensionSummaryPanel
+          title={suspensionReport.title}
+          view={suspensionReport.view}
+          onDismiss={() => setSuspensionReport(null)}
+        />
+      )}
 
       <div className="mb-4 flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">

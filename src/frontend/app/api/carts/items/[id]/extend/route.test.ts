@@ -46,7 +46,7 @@ function request() {
   }) as never;
 }
 
-const params = { params: { id: CART_ITEM_ID } };
+const params = { params: Promise.resolve({ id: CART_ITEM_ID }) };
 
 beforeEach(() => {
   vi.clearAllMocks();

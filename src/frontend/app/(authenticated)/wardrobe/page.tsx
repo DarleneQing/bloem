@@ -3,10 +3,11 @@ import { getMyItems, getMyItemsStats, getMyPurchasedItems } from "@/features/ite
 import { WardrobeView } from "@/components/wardrobe/wardrobe-view";
 
 interface WardrobePageProps {
-  searchParams: { tab?: string };
+  searchParams: Promise<{ tab?: string }>;
 }
 
-export default async function WardrobePage({ searchParams }: WardrobePageProps) {
+export default async function WardrobePage(props: WardrobePageProps) {
+  const searchParams = await props.searchParams;
   const profile = await getUserProfileServer();
 
   if (!profile) {

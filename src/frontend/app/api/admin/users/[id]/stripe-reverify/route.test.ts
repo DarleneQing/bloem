@@ -83,7 +83,7 @@ beforeEach(() => {
 describe("POST /api/admin/users/[id]/stripe-reverify", () => {
   it("returns 500 when admin gate throws", async () => {
     mockRequireAdminServer.mockRejectedValue(new Error("not admin"));
-    const res = await POST(request(), { params: { id: TARGET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(res.status).toBe(500);
   });
 
@@ -91,7 +91,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
     mockFrom.mockReturnValueOnce(
       selectSingleChain({ data: null, error: { message: "no rows" } })
     );
-    const res = await POST(request(), { params: { id: TARGET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
     expect(res.status).toBe(404);
   });
 
@@ -117,7 +117,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
         object: "account_link",
       });
 
-      const res = await POST(request(), { params: { id: TARGET_ID } });
+      const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
       expect(res.status).toBe(200);
 
       expect(mockCreateConnectedAccount).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
         url: "https://connect.stripe.com/setup/new",
       });
 
-      const res = await POST(request(), { params: { id: TARGET_ID } });
+      const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
       expect(res.status).toBe(200);
 
       expect(mockCreateConnectedAccount).toHaveBeenCalledWith({
@@ -196,7 +196,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
       mockCreateConnectedAccount.mockResolvedValue({ id: "acct_new" });
       mockAccountLinksCreate.mockResolvedValue({ url: "u" });
 
-      await POST(request(), { params: { id: TARGET_ID } });
+      await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
       expect(mockCreateConnectedAccount).toHaveBeenCalledWith({
         userId: TARGET_ID,
         email: "newseller@example.com",
@@ -225,7 +225,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
       });
       mockCreateConnectedAccount.mockResolvedValue({ id: "acct_new" });
 
-      const res = await POST(request(), { params: { id: TARGET_ID } });
+      const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
       expect(res.status).toBe(500);
       expect(mockAccountLinksCreate).not.toHaveBeenCalled();
       const body = await res.json();
@@ -254,7 +254,7 @@ describe("POST /api/admin/users/[id]/stripe-reverify", () => {
       err.stack = "...sk_live_NEVERLEAKTHIS...";
       mockAccountLinksCreate.mockRejectedValue(err);
 
-      const res = await POST(request(), { params: { id: TARGET_ID } });
+      const res = await POST(request(), { params: Promise.resolve({ id: TARGET_ID }) });
       expect(res.status).toBe(500);
       const body = await res.text();
       expect(body).not.toContain("sk_live_");

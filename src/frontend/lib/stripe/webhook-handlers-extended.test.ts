@@ -172,35 +172,66 @@ describe("handlePaymentIntentFailed", () => {
 describe("handleChargeRefunded", () => {
   it("does nothing when payment_intent is null", async () => {
     await handleChargeRefunded({
-      data: { object: { id: "ch_1", payment_intent: null } },
+      data: { object: { id: "ch_1", payment_intent: null, amount: 1000, amount_refunded: 1000 } },
     } as unknown as Stripe.Event);
     expect(mockFrom).not.toHaveBeenCalled();
   });
 
-  it("marks the transaction REFUNDED when given a string payment_intent", async () => {
+  it("full refund: marks only COMPLETED transactions REFUNDED (string payment_intent)", async () => {
     const { chain, calls } = makeUpdateRecorder();
     mockFrom.mockReturnValue(chain);
 
     await handleChargeRefunded({
-      data: { object: { id: "ch_1", payment_intent: "pi_refund" } },
+      data: {
+        object: { id: "ch_1", payment_intent: "pi_refund", amount: 6000, amount_refunded: 6000 },
+      },
     } as unknown as Stripe.Event);
 
     expect(calls[0]?.values).toMatchObject({ status: "REFUNDED" });
-    expect(calls[0]?.eqArgs).toContainEqual([
-      "stripe_payment_intent_id",
-      "pi_refund",
-    ]);
+    expect(calls[0]?.eqArgs).toContainEqual(["stripe_payment_intent_id", "pi_refund"]);
+    expect(calls[0]?.eqArgs).toContainEqual(["status", "COMPLETED"]);
   });
 
-  it("handles expanded payment_intent object", async () => {
+  it("full refund: handles expanded payment_intent object", async () => {
     const { chain, calls } = makeUpdateRecorder();
     mockFrom.mockReturnValue(chain);
 
     await handleChargeRefunded({
-      data: { object: { id: "ch_2", payment_intent: { id: "pi_obj" } } },
+      data: {
+        object: { id: "ch_2", payment_intent: { id: "pi_obj" }, amount: 500, amount_refunded: 500 },
+      },
     } as unknown as Stripe.Event);
 
     expect(calls[0]?.eqArgs).toContainEqual(["stripe_payment_intent_id", "pi_obj"]);
+  });
+
+  it("partial refund: logs and returns without touching the database (no throw)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(
+      handleChargeRefunded({
+        data: {
+          object: { id: "ch_3", payment_intent: "pi_partial", amount: 6000, amount_refunded: 500 },
+        },
+      } as unknown as Stripe.Event)
+    ).resolves.toBeUndefined();
+
+    expect(mockFrom).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("ch_3"));
+    warn.mockRestore();
+  });
+
+  it("never touches the items table", async () => {
+    const { chain } = makeUpdateRecorder();
+    mockFrom.mockReturnValue(chain);
+
+    await handleChargeRefunded({
+      data: {
+        object: { id: "ch_4", payment_intent: "pi_x", amount: 100, amount_refunded: 100 },
+      },
+    } as unknown as Stripe.Event);
+
+    expect(mockFrom.mock.calls.map((c) => c[0])).toEqual(["transactions"]);
   });
 });
 

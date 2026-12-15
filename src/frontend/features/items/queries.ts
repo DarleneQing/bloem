@@ -138,7 +138,7 @@ export async function getMyPurchasedItems() {
       color:colors(*),
       size:sizes(*),
       subcategory:item_subcategories(*),
-      owner:profiles!items_owner_id_fkey(
+      owner:public_profiles!items_owner_id_fkey(
         id,
         first_name,
         last_name,
@@ -197,7 +197,7 @@ export async function getItemById(itemId: string) {
     .select(
       `
       *,
-      owner:profiles!items_owner_id_fkey(
+      owner:public_profiles!items_owner_id_fkey(
         id,
         first_name,
         last_name,
@@ -229,7 +229,7 @@ export async function getPublicWardrobe(userId: string, filters?: { category?: s
     .select(
       `
       *,
-      owner:profiles!items_owner_id_fkey(
+      owner:public_profiles!items_owner_id_fkey(
         id,
         first_name,
         last_name,

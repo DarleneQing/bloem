@@ -40,7 +40,7 @@ beforeEach(() => {
 describe("POST /api/markets/[id]/register", () => {
   it("returns 401 when unauthenticated", async () => {
     mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: null });
-    const res = await POST(request(), { params: { id: MARKET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(401);
   });
 
@@ -48,7 +48,7 @@ describe("POST /api/markets/[id]/register", () => {
     mockFrom.mockReturnValue(
       buildSelectSingleChain({ data: null, error: { message: "no rows" } })
     );
-    const res = await POST(request(), { params: { id: MARKET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(404);
   });
 
@@ -59,7 +59,7 @@ describe("POST /api/markets/[id]/register", () => {
         error: null,
       })
     );
-    const res = await POST(request(), { params: { id: MARKET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error).toMatch(/seller not activated/i);
@@ -80,7 +80,7 @@ describe("POST /api/markets/[id]/register", () => {
         error: { message: "not visible" },
       });
     });
-    const res = await POST(request(), { params: { id: MARKET_ID } });
+    const res = await POST(request(), { params: Promise.resolve({ id: MARKET_ID }) });
     expect(res.status).toBe(404);
   });
 });

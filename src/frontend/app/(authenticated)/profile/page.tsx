@@ -4,11 +4,12 @@ import { getProfileSellerStats } from "@/features/profile/queries";
 import { ProfilePageLayout } from "@/components/profile/profile-page-layout";
 import { ProfileStripeReturn } from "@/components/profile/profile-stripe-return";
 
-export default async function ProfilePage({
-  searchParams,
-}: {
-  searchParams: Promise<{ activate?: string }>;
-}) {
+export default async function ProfilePage(
+  props: {
+    searchParams: Promise<{ activate?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const [resolvedSearchParams, profile, isAdmin, stats] = await Promise.all([
     searchParams,
     getUserProfileServer(),

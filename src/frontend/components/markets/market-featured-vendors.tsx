@@ -46,7 +46,7 @@ export function MarketFeaturedVendors({ marketId, refreshKey = 0 }: MarketFeatur
             .select(
               `
           owner_id,
-          owner:profiles!items_owner_id_fkey(
+          owner:public_profiles!items_owner_id_fkey(
             id,
             first_name,
             last_name,

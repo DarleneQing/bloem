@@ -7,10 +7,11 @@ import { isActiveSellerProfile } from "@/lib/auth/utils";
 import { isMarketVisibleToUsers } from "@/lib/markets/user-visibility";
 
 interface SellerApplyPageProps {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }
 
-export default async function SellerApplyPage({ params }: SellerApplyPageProps) {
+export default async function SellerApplyPage(props: SellerApplyPageProps) {
+  const params = await props.params;
   const supabase = await createClient();
   const {
     data: { user },

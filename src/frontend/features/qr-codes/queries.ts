@@ -53,7 +53,7 @@ export async function getQRCodeByCode(code: string): Promise<QRCodeScanResult | 
         selling_price,
         image_urls,
         thumbnail_url,
-        owner:profiles!items_owner_id_fkey(
+        owner:public_profiles!items_owner_id_fkey(
           id,
           first_name,
           last_name
@@ -138,7 +138,7 @@ export async function getQRCodeById(qrCodeId: string): Promise<QRCodeWithItem | 
         selling_price,
         image_urls,
         thumbnail_url,
-        profiles!items_owner_id_fkey(
+        profiles:public_profiles!items_owner_id_fkey(
           first_name,
           last_name
         )

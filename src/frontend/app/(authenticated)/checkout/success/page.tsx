@@ -45,12 +45,11 @@ const STATUS_MAP: Record<PaymentStatus, StatusConfig> = {
 };
 
 interface CheckoutSuccessPageProps {
-  searchParams: { session_id?: string; payment_intent?: string; redirect_status?: string };
+  searchParams: Promise<{ session_id?: string; payment_intent?: string; redirect_status?: string }>;
 }
 
-export default async function CheckoutSuccessPage({
-  searchParams,
-}: CheckoutSuccessPageProps) {
+export default async function CheckoutSuccessPage(props: CheckoutSuccessPageProps) {
+  const searchParams = await props.searchParams;
   const sessionId = searchParams.session_id;
   const paymentIntentId = searchParams.payment_intent;
 

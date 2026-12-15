@@ -8,6 +8,7 @@ import {
 } from "@/lib/stripe/cart-checkout-session";
 import { chfToStripeCents } from "@/lib/stripe/fees";
 import { getAppUrl, getStripe } from "@/lib/stripe/server";
+import { ACCOUNT_SUSPENDED_MESSAGE, isUserSuspended } from "@/lib/auth/suspension";
 import type Stripe from "stripe";
 
 export async function POST() {
@@ -19,6 +20,11 @@ export async function POST() {
 
     if (!user) {
       return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    }
+
+    // Before any Stripe call: the database cannot stop one.
+    if (await isUserSuspended(supabase, user.id)) {
+      return NextResponse.json({ error: ACCOUNT_SUSPENDED_MESSAGE }, { status: 403 });
     }
 
     const rl = await checkRateLimit("cart_checkout", user.id);

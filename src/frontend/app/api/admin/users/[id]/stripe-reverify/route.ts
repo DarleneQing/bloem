@@ -9,10 +9,8 @@ import { createStripeConnectedAccount } from "@/lib/stripe/connect-account";
  * Create a Stripe Connect Account Link so the seller can complete or refresh verification.
  * @see https://docs.stripe.com/connect/express-dashboard#account-links
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     await requireAdminServer();
     const supabase = await createClient();

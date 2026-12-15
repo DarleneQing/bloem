@@ -55,6 +55,16 @@ export async function handleCheckoutSessionCompleted(event: Stripe.Event) {
     return;
   }
 
+  // checkout.session.completed also fires for delayed payment methods before
+  // the money has arrived. Only "paid" proves it; for the others Stripe sends
+  // checkout.session.async_payment_succeeded (same handler) when funds land.
+  if (session.payment_status !== "paid") {
+    console.warn(
+      `Checkout session ${session.id} not fulfilled yet: payment_status=${session.payment_status} (event ${event.type})`
+    );
+    return;
+  }
+
   if (!fulfillment.cartId || !fulfillment.buyerId) {
     return;
   }
@@ -97,11 +107,23 @@ export async function handleChargeRefunded(event: Stripe.Event) {
 
   if (!paymentIntentId) return;
 
+  // Stripe does not say which item a partial refund belongs to, and a REFUNDED
+  // row stops counting as seller earnings (admin payouts). Marking every row of
+  // the payment for a CHF 5 refund would wipe all sellers' earnings, so only a
+  // full refund acts; a partial one is left for a human. Items are never moved.
+  if (charge.amount_refunded < charge.amount) {
+    console.warn(
+      `Partial refund on charge ${charge.id} (payment ${paymentIntentId}): ${charge.amount_refunded} of ${charge.amount} refunded; transactions left unchanged, handle manually`
+    );
+    return;
+  }
+
   const supabase = createServiceClient();
   const { error } = await supabase
     .from("transactions")
     .update({ status: "REFUNDED", updated_at: new Date().toISOString() })
-    .eq("stripe_payment_intent_id", paymentIntentId);
+    .eq("stripe_payment_intent_id", paymentIntentId)
+    .eq("status", "COMPLETED");
 
   if (error) {
     throw new Error(`Transaction REFUNDED update failed: ${error.message}`);
@@ -364,6 +386,7 @@ async function fulfillHangerRental(paymentIntent: Stripe.PaymentIntent) {
   }
 
   if (rental.status === "CONFIRMED") {
+    await assertConfirmedByThisPayment(supabase, rental.transaction_id, paymentIntent.id, rentalId);
     return;
   }
 
@@ -379,27 +402,40 @@ async function fulfillHangerRental(paymentIntent: Stripe.PaymentIntent) {
   const totalAmount = stripeCentsToChf(paymentIntent.amount);
   const now = new Date().toISOString();
 
-  const { data: transaction, error: txError } = await supabase
-    .from("transactions")
-    .insert({
-      type: "RENTAL",
-      status: "COMPLETED",
-      buyer_id: sellerId,
-      seller_id: null,
-      total_amount: totalAmount,
-      platform_fee: totalAmount,
-      seller_amount: 0,
-      stripe_payment_intent_id: paymentIntent.id,
-      market_id: marketId ?? null,
-      item_id: null,
-      created_at: now,
-      updated_at: now,
-    })
-    .select("id")
-    .single();
+  // A previous delivery may have recorded the payment and then died before
+  // confirming the rental. Reuse that row instead of recording the money twice.
+  let transactionId = await findRentalTransactionId(supabase, paymentIntent.id);
 
-  if (txError || !transaction) {
-    throw new Error(`Hanger rental transaction failed: ${txError?.message}`);
+  if (!transactionId) {
+    const { data: transaction, error: txError } = await supabase
+      .from("transactions")
+      .insert({
+        type: "RENTAL",
+        status: "COMPLETED",
+        buyer_id: sellerId,
+        seller_id: null,
+        total_amount: totalAmount,
+        platform_fee: totalAmount,
+        seller_amount: 0,
+        stripe_payment_intent_id: paymentIntent.id,
+        market_id: marketId ?? null,
+        item_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .select("id")
+      .single();
+
+    if (txError?.code === "23505") {
+      // Concurrent delivery won the insert (unique index, migration 064).
+      transactionId = await findRentalTransactionId(supabase, paymentIntent.id);
+    } else if (transaction) {
+      transactionId = transaction.id;
+    }
+
+    if (!transactionId) {
+      throw new Error(`Hanger rental transaction failed: ${txError?.message}`);
+    }
   }
 
   const { data: confirmedRows, error: rentalError } = await supabase
@@ -407,7 +443,7 @@ async function fulfillHangerRental(paymentIntent: Stripe.PaymentIntent) {
     .update({
       status: "CONFIRMED",
       payment_confirmed_at: now,
-      transaction_id: transaction.id,
+      transaction_id: transactionId,
       updated_at: now,
     })
     .eq("id", rentalId)
@@ -421,6 +457,58 @@ async function fulfillHangerRental(paymentIntent: Stripe.PaymentIntent) {
   if (!confirmedRows?.length) {
     throw new Error(
       `Hanger rental confirm matched no rows for ${rentalId} (expected status PENDING)`
+    );
+  }
+}
+
+type ServiceClient = ReturnType<typeof createServiceClient>;
+
+async function findRentalTransactionId(
+  supabase: ServiceClient,
+  paymentIntentId: string
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("id")
+    .eq("stripe_payment_intent_id", paymentIntentId)
+    .eq("type", "RENTAL")
+    .is("item_id", null)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Hanger rental transaction lookup failed: ${error.message}`);
+  }
+
+  return data?.id ?? null;
+}
+
+/**
+ * A CONFIRMED rental is a silent no-op only for a redelivery of the payment
+ * that confirmed it. A different payment intent is a second payment for a slot
+ * that is already paid: surface it so a human refunds it.
+ */
+async function assertConfirmedByThisPayment(
+  supabase: ServiceClient,
+  transactionId: string | null,
+  paymentIntentId: string,
+  rentalId: string
+) {
+  if (!transactionId) return;
+
+  const { data, error } = await supabase
+    .from("transactions")
+    .select("stripe_payment_intent_id")
+    .eq("id", transactionId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Hanger rental transaction lookup failed: ${error.message}`);
+  }
+
+  const recorded = data?.stripe_payment_intent_id;
+  if (recorded && recorded !== paymentIntentId) {
+    throw new Error(
+      `Hanger rental ${rentalId} is already CONFIRMED by payment ${recorded} but payment ${paymentIntentId} succeeded — refund required`
     );
   }
 }

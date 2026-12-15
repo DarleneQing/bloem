@@ -18,10 +18,8 @@ import { z } from "zod";
  * GET /api/admin/markets/[id]
  * Get a specific market with admin details (Admin only)
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
@@ -303,10 +301,8 @@ export async function GET(
  * PUT /api/admin/markets/[id]
  * Update a specific market (Admin only)
  */
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
@@ -591,10 +587,8 @@ export async function PUT(
  * PATCH /api/admin/markets/[id]/status
  * Update market status (Admin only)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();
@@ -872,10 +866,8 @@ export async function PATCH(
  * DELETE /api/admin/markets/[id]
  * Delete a market (Admin only) - Only if no active rentals or transactions
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     // Require admin authentication
     await requireAdminServer();

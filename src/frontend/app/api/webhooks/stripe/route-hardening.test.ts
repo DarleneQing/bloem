@@ -257,7 +257,7 @@ describe("idempotency races (defensive — Stripe can deliver same event >1x)", 
     expect(mockHandleCheckoutSessionCompleted).not.toHaveBeenCalled();
   });
 
-  it("returns 200 (skip) when another worker is mid-flight (PENDING)", async () => {
+  it("returns 409 (not 200) when another worker is mid-flight (PENDING) so Stripe retries", async () => {
     mockConstructEvent.mockReturnValue({
       id: "evt_inflight",
       type: "checkout.session.completed",
@@ -266,7 +266,7 @@ describe("idempotency races (defensive — Stripe can deliver same event >1x)", 
     setupIdempotency("PENDING");
 
     const res = await POST(request({ body: "{}", signature: "valid" }));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
     expect(mockHandleCheckoutSessionCompleted).not.toHaveBeenCalled();
   });
 
@@ -311,11 +311,11 @@ describe("stale PENDING claims are reclaimed (a dead worker must not strand an e
     return updateSpy;
   }
 
-  it("skips a PENDING claim that is still fresh (another worker owns it)", async () => {
+  it("answers 409 for a PENDING claim that is still fresh (another worker owns it; Stripe must retry)", async () => {
     setupPending(new Date().toISOString());
 
     const res = await POST(request({ body: "{}", signature: "valid" }));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
     expect(mockHandleCheckoutSessionCompleted).not.toHaveBeenCalled();
   });
 
@@ -336,7 +336,7 @@ describe("stale PENDING claims are reclaimed (a dead worker must not strand an e
     setupPending(null);
 
     const res = await POST(request({ body: "{}", signature: "valid" }));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
     expect(mockHandleCheckoutSessionCompleted).not.toHaveBeenCalled();
   });
 });
@@ -387,6 +387,7 @@ describe("event-type dispatch", () => {
   it.each([
     ["account.updated", mockHandleAccountUpdated],
     ["checkout.session.completed", mockHandleCheckoutSessionCompleted],
+    ["checkout.session.async_payment_succeeded", mockHandleCheckoutSessionCompleted],
     ["payment_intent.succeeded", mockHandlePaymentIntentSucceeded],
     ["payment_intent.payment_failed", mockHandlePaymentIntentFailed],
     ["charge.refunded", mockHandleChargeRefunded],
