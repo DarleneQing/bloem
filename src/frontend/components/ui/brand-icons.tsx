@@ -5,6 +5,10 @@ import type { SVGProps } from "react";
 // with the same defaults: 24x24 viewBox, 2px round stroke, currentColor.
 export type BrandIconProps = SVGProps<SVGSVGElement> & { size?: number | string };
 
+// lucide hides icons from assistive tech unless the caller labels them.
+const hasA11yProp = (props: object) =>
+  Object.keys(props).some((k) => k.startsWith("aria-") || k === "role" || k === "title");
+
 function BrandIcon({ size = 24, children, ...props }: BrandIconProps) {
   return (
     <svg
@@ -17,6 +21,7 @@ function BrandIcon({ size = 24, children, ...props }: BrandIconProps) {
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
+      {...(hasA11yProp(props) ? {} : { "aria-hidden": "true" })}
       {...props}
     >
       {children}
