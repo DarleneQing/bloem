@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { Instagram, Linkedin, Globe, Sparkles } from "lucide-react";
+import { Globe, Sparkles } from "lucide-react";
+import { Instagram, Linkedin } from "@/components/ui/brand-icons";
 import { SOCIAL_LINKS } from "@/lib/constants/social-links";
 
 export const metadata: Metadata = {

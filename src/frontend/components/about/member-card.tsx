@@ -1,5 +1,6 @@
 import Image from "next/image";
-import { Mail, Instagram, Linkedin } from "lucide-react";
+import { Mail } from "lucide-react";
+import { Instagram, Linkedin } from "@/components/ui/brand-icons";
 
 interface MemberCardProps {
   name: string;
