@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Mail, Instagram, Linkedin } from "lucide-react";
+import { Mail } from "lucide-react";
+import { Instagram, Linkedin } from "@/components/ui/brand-icons";
 import { SOCIAL_LINKS } from "@/lib/constants/social-links";
 import { DISCOVER_LINKS, COMPANY_LINKS, LEGAL_LINKS } from "@/lib/constants/navigation-links";
 
